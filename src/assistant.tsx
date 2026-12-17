@@ -1,0 +1,67 @@
+import { Aperture, CircleAlert, Keyboard } from "lucide-react"
+import { useEffect, useState } from "react"
+import { readShortcutStatus, retryShortcut, type ShortcutStatus } from "@/assistant-ipc"
+import { Button } from "@/components/ui/button"
+
+export function Assistant() {
+  const [status, setStatus] = useState<ShortcutStatus>()
+  const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void readShortcutStatus().then(
+      (result) => { if (active) setStatus(result) },
+      () => { if (active) setFailed(true) },
+    )
+    return () => { active = false }
+  }, [])
+
+  async function handleRetry() {
+    setRetrying(true)
+    setFailed(false)
+    try {
+      setStatus(await retryShortcut())
+    } catch {
+      setFailed(true)
+    } finally {
+      setRetrying(false)
+    }
+  }
+
+  return (
+    <main className="mx-auto grid max-w-lg gap-5 p-6">
+      <header className="flex items-center gap-3">
+        <div className="grid size-10 place-items-center rounded-lg bg-primary text-primary-foreground">
+          <Aperture aria-hidden="true" size={22} />
+        </div>
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">ScreenLens</h1>
+          <p className="text-sm text-muted-foreground">Screen selection is coming in Phase 02.</p>
+        </div>
+      </header>
+
+      <section className="rounded-lg border border-border bg-card p-4" aria-labelledby="shortcut-heading">
+        <h2 id="shortcut-heading" className="flex items-center gap-2 text-sm font-semibold">
+          <Keyboard aria-hidden="true" size={16} /> Global shortcut
+        </h2>
+        {status && <kbd className="mt-3 inline-block rounded border border-border bg-muted px-2 py-1 text-xs">{status.shortcut}</kbd>}
+        {failed && <p role="alert" className="mt-3 text-sm">Windows shortcut status could not be loaded.</p>}
+        {!failed && (
+          <p role="status" className="mt-3 flex items-start gap-2 text-sm text-muted-foreground">
+            {status?.registered === false && <CircleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />}
+            {retrying || !status ? "Checking the shortcut…" : status.registered
+              ? "Ready. This shortcut opens ScreenLens from another app."
+              : "Shortcut unavailable. If another app uses it, release the shortcut and retry. Capture is still available from the system tray."}
+          </p>
+        )}
+        {(failed || status?.registered === false || retrying) && (
+          <Button className="mt-4" type="button" variant="outline" disabled={retrying} onClick={handleRetry}>
+            {retrying ? "Retrying…" : "Retry shortcut"}
+          </Button>
+        )}
+      </section>
+      <p className="text-xs text-muted-foreground">Close this window to return to the tray. To exit ScreenLens, choose Quit from the tray menu.</p>
+    </main>
+  )
+}

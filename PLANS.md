@@ -47,13 +47,17 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 
 ## Phase 01 — Project Foundation
 
-**Status** — Pending. **Depends on** — Phase 00, approval to proceed, approved Windows prerequisites and dependency setup.
+**Status** — Complete after local verification. **Depends on** — Phase 00, approval to proceed, approved Windows prerequisites and dependency setup.
 
-- [ ] Scaffold Tauri 2, React, TypeScript, Vite, Tailwind, and the first shadcn/ui components used by the app. Add lockfiles, strict frontend type checking, native configuration, and separate overlay and assistant capability definitions. Run without a separate backend.
-- [ ] Implement the tray, Rust-owned shortcut registration, recoverable conflict handling, and an assistant shell. Tray Capture reaches the same entry point as the global shortcut. Quit shuts down the process.
-- [ ] Add Vitest, offline Rust test entry points, and Windows x64 CI with read-only repository permissions and no live secrets. Accept when automated checks pass and a local smoke run proves background tray, shortcut from another app, collision handling, and clean quit.
+- [x] Scaffold Tauri 2, React, TypeScript, Vite, Tailwind, and the first shadcn/ui components used by the app. Add lockfiles, strict frontend type checking, native configuration, and separate overlay and assistant capability definitions. Run without a separate backend.
+- [x] Implement the tray, Rust-owned shortcut registration, recoverable conflict handling, and an assistant shell. Tray Capture reaches the same entry point as the global shortcut. Quit shuts down the process.
+- [x] Add Vitest, offline Rust test entry points, and Windows x64 CI with read-only repository permissions and no live secrets. Accept when automated checks pass and a local smoke run proves background tray, shortcut from another app, collision handling, and clean quit.
 
 **Verification** — `rustup show active-toolchain`, `rustup component list --installed`, and `npm.cmd run tauri info` for setup. Run the common checks below plus `npm.cmd run tauri dev` for the desktop smoke test.
+
+**Local evidence** — Windows x64 build `26300.10251`. Installed Rust/Cargo `1.100.1` with `x86_64-pc-windows-msvc`, rustfmt `1.11.0-stable`, Clippy `0.1.100`, MSVC `19.44.35230.0` and Windows SDK `10.0.26100.0`. Reused Node `26.13.1`, npm `11.20.0` and WebView2 `159.0.4402.55`. A minimal Rust executable compiled, linked and ran. The clean npm install, TypeScript check, two Vitest tests, production frontend build, Rust formatting, Clippy, and two Rust tests passed. GitHub Actions needs a pushed revision to run remotely.
+
+**Desktop smoke test** — `npm.cmd run tauri dev` launched the Windows app while a temporary process held `Ctrl+Alt+Shift+S`. The assistant reported the conflict and **Retry shortcut** restored registration after the other process released it. `Alt+F4` hid the assistant and the global shortcut reopened it from File Explorer. The user confirmed that tray **Capture** reopened the assistant and then selected tray **Quit**. The dev command exited with code `0`, and a Windows process check confirmed that smoke-test PID `5728` had exited and no `screenlens.exe` process remained.
 
 ## Phase 02 — Screen Capture and Region Selection
 

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "Reserves the local overlay boundary with no privileges in Phase 01.",
+  "windows": ["overlay"],
+  "permissions": []
+}

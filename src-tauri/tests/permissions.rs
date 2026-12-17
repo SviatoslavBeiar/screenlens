@@ -1,0 +1,28 @@
+use serde_json::{json, Value};
+
+#[test]
+fn assistant_and_overlay_have_separate_local_permissions() {
+    let assistant: Value =
+        serde_json::from_str(include_str!("../capabilities/assistant.json")).unwrap();
+    let overlay: Value =
+        serde_json::from_str(include_str!("../capabilities/overlay.json")).unwrap();
+    let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+
+    assert_eq!(assistant["windows"], json!(["assistant"]));
+    assert_eq!(
+        assistant["permissions"],
+        json!(["allow-assistant-status", "allow-retry-shortcut"])
+    );
+    assert!(assistant.get("remote").is_none());
+    assert_eq!(overlay["windows"], json!(["overlay"]));
+    assert_eq!(overlay["permissions"], json!([]));
+    assert!(overlay.get("remote").is_none());
+    assert_eq!(
+        config["app"]["security"]["capabilities"],
+        json!(["assistant", "overlay"])
+    );
+    let windows = config["app"]["windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0]["label"], "assistant");
+    assert_eq!(windows[0]["visible"], false);
+}
