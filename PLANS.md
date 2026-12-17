@@ -1,0 +1,121 @@
+# ScreenLens development plan
+
+**Goal** — Ship one Windows proof-of-concept flow from shortcut to cancellable, streamed AI response in a floating window.
+
+**Design** — Tauri 2 and Rust own desktop integration, screenshot processing, secure storage, and Gemini networking. React and TypeScript own the overlay and assistant UI. See [architecture and IPC contracts](docs/architecture.md).
+
+Work in dependency order with one agent. Use the weekly allowance to get **Explain** working with a synthetic crop, then add Translate and Fix Code through the same provider path. Keep polish and optional features behind the Windows end-to-end gate. Update each phase with actual evidence and outstanding gaps. Begin Phase 01 only after approval. Obtain approval for required dependency installations before running them.
+
+## Proposed repository layout
+
+```text
+ScreenLens/
+  AGENTS.md, PLANS.md, README.md, .gitignore
+  docs/architecture.md
+  src/                         React views, typed IPC client, Vitest tests
+  src-tauri/
+    src/                       app state, commands, capture, credentials, ai/gemini
+    capabilities/              app window permissions
+    tests/                     offline integration tests and synthetic fixtures
+  .github/workflows/ci.yml     Windows checks
+  package.json                 Vite, Tailwind, TypeScript, and npm scripts
+```
+
+Use the standard Tauri frontend plus one Rust crate. Add individual modules as their phases land. Track `package-lock.json` and `src-tauri/Cargo.lock` when created.
+
+## Phase 00 — Planning and Architecture
+
+**Status** — Complete on 2026-12-17. **Depends on** — Repository and documentation access.
+
+- [x] Inspect existing files, Git, and tooling. Record UI and build prerequisites and preserve existing work.
+- [x] Create the five Phase 00 files with the compact layout, roadmap, architecture decisions, references, scope, and acceptance gates.
+- [x] Verify file content, local links, whitespace, and Git ignore behavior for generated output and secrets. Confirm source assets and lockfiles remain eligible for tracking, and that Git shows only the intended documentation and ignore rules.
+
+**Verification** — Use `git status --short --branch --untracked-files=all`, `git ls-files --stage`, and `git diff --check`. Check new files directly for whitespace because a normal diff omits untracked files. Use `git check-ignore -v -- <sample-path>` for ignore rules and confirm exit 1 for paths intended for tracking.
+
+**Evidence** — The index was empty and Git showed five expected untracked files on `main`. Direct text checks passed for all five files, four local links resolved, and 18 ignore and trackability cases passed. Application build and runtime verification start in Phase 01.
+
+### Windows environment inventory, 2026-12-17
+
+| Check | Result |
+| --- | --- |
+| Repository | `D:\ScreenLens` started with only `.git`. `main` has no commits or staged files. A remote named `origin` is configured. |
+| Host | Windows x64, build `26300.10251` as reported by the OS registry. Desktop behavior remains to be verified on the planned Windows 10 and 11 test configurations. |
+| Available | Git `2.46.0.windows.1`, Node `26.13.1`, npm `11.20.0` via `npm.cmd`, and WebView2 Runtime `159.0.4402.55` registered. |
+| Missing for Phase 01 | `rustup`, `rustc`, and `cargo` were absent from PATH and the default Cargo bin directory. Visual Studio installations exist, but `vswhere` did not find the x64 MSVC component and the registered Windows SDK root lacked SDK libraries. Install or repair the Desktop development with C++ workload with x64 MSVC and a Windows SDK, then set stable `x86_64-pc-windows-msvc` and enable `rustfmt` and `clippy`. |
+| Later dependencies | Phase 03 live verification requires a user-provided Gemini API authorization key and a suitable configured model. Phase 05 needs an interactive mixed-DPI dual-display setup and access to Windows 10 and 11 test sessions. macOS hardware is deferred to its own milestone. |
+
+## Phase 01 — Project Foundation
+
+**Status** — Pending. **Depends on** — Phase 00, approval to proceed, approved Windows prerequisites and dependency setup.
+
+- [ ] Scaffold Tauri 2, React, TypeScript, Vite, Tailwind, and the first shadcn/ui components used by the app. Add lockfiles, strict frontend type checking, native configuration, and separate overlay and assistant capability definitions. Run without a separate backend.
+- [ ] Implement the tray, Rust-owned shortcut registration, recoverable conflict handling, and an assistant shell. Tray Capture reaches the same entry point as the global shortcut. Quit shuts down the process.
+- [ ] Add Vitest, offline Rust test entry points, and Windows x64 CI with read-only repository permissions and no live secrets. Accept when automated checks pass and a local smoke run proves background tray, shortcut from another app, collision handling, and clean quit.
+
+**Verification** — `rustup show active-toolchain`, `rustup component list --installed`, and `npm.cmd run tauri info` for setup. Run the common checks below plus `npm.cmd run tauri dev` for the desktop smoke test.
+
+## Phase 02 — Screen Capture and Region Selection
+
+**Status** — Pending. **Depends on** — Phase 01 tray and window lifecycle.
+
+- [ ] Spike `xcap` against native geometry and known pixel patterns before building out the overlay. Verify capture after existing app windows are hidden and before the overlay appears. Evaluate the Windows fallback if geometry or capture remains unreliable.
+- [ ] Implement region drag, Escape, one capture session at a time, and native cropping. Validate negative origins, inverted drags, clamping, fractional scale, empty drags, and stale session IDs in Rust. Display changes during a session cancel it cleanly.
+- [ ] Accept when a user can select on either display, cropped pixels match the test pattern at mixed DPI, no ScreenLens window appears in the crop, and repeated or cancelled sessions leave the shortcut usable. A denied capture gives a safe error or a redacted frame from the OS.
+
+**Verification** — `cargo test --manifest-path src-tauri/Cargo.toml` and `npm.cmd run tauri dev`. Manually record display positions, scales, OS build, expected crop, observed crop, cancellation, and repeated captures. Use synthetic windows and discard images after checking.
+
+## Phase 03 — Gemini API Integration
+
+**Status** — Pending. **Depends on** — Phase 02 prepared crop and access to a Gemini project for live verification.
+
+- [ ] Implement native key entry, replacement and removal in Windows Credential Manager, model configuration, and the Rust Gemini provider. Resolve the model from current provider documentation and confirm image input, text output, and streaming in the test project.
+- [ ] Implement fixed prompts, bounded inline PNG requests, SSE parsing, deadlines, cancellation, and structured errors. Use a fake or loopback fixture for chunk splits, partial streams, offline behavior, quota, authorization, blocked output, and cancellation before and during a stream. CI uses offline fixtures.
+- [ ] Accept when a developer-only live verification sends an explicitly approved synthetic crop with the user-provided key, receives text incrementally, and can cancel the stream. Verify missing or rejected keys, unavailable vault, and unsupported model are actionable. Record the model and outcome without storing credentials or payload data.
+
+**Verification** — `cargo test --locked --manifest-path src-tauri/Cargo.toml` and `npm.cmd run tauri dev` for the approved live check using a native key prompt. Keep the synthetic live test separate from ordinary CI.
+
+## Phase 04 — Floating AI Assistant
+
+**Status** — Pending. **Depends on** — Phases 02 and 03 capture and provider contracts.
+
+- [ ] Add the floating crop preview, explicit **Send to Gemini** action, Explain, Translate with a target language, Fix Code, and result streaming. Add cancellation, progress, failure, and partial-result states.
+- [ ] Accept when all modes use the reviewed crop and the window supports keyboard interaction. A selection alone sends no request. The UI ignores stale deltas and releases preview URLs when the session ends. Markdown tests cover raw HTML, embedded media, and active links.
+
+**Verification** — `npm.cmd run test`, `npm.cmd run typecheck`, and `npm.cmd run tauri dev` for live and offline UI smoke tests. Exercise discard before send, cancel while streaming, close, and immediate recapture.
+
+## Phase 05 — Proof of Concept Verification
+
+**Status** — Pending. **Depends on** — Phases 01–04 and interactive Windows test setups.
+
+- [ ] Run the common checks and build a local executable. Confirm CI on Windows x64 and record the actual runner and local OS builds. Run the executable outside the dev server.
+- [ ] Verify shortcut from a browser, editor, and PDF viewer, tray recovery and quit, overlay exclusion, 100% and mixed 125%/150% DPI, a secondary display left or above primary, and repeated sessions. Check cancel before and after sending, bad key, blocked capture, simulated quota and offline, and three-mode live streaming with synthetic content.
+- [ ] Verify no screenshot files or app logs with sensitive content appear, the key is held by the native vault, and only the intended crop and prompt go to Gemini after approval in the UI. Record checks per Windows version and mark unavailable setups unverified. Complete the milestone when the Windows matrix and PoC flow pass.
+
+**Verification** — Common checks, `npm.cmd run tauri build -- --no-bundle`, and the documented manual matrix on Windows 10 and 11.
+
+### Common checks after scaffolding
+
+```powershell
+npm.cmd ci
+npm.cmd run typecheck
+npm.cmd run test
+npm.cmd run build
+cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+git diff --check
+```
+
+Phase 01 defines `typecheck` as a no-emit TypeScript check and `test` as a single Vitest run. `npm.cmd ci` requires the lockfile and approval for local dependency installation. CI compile and test evidence does not substitute for interactive capture and tray checks.
+
+## Later milestones
+
+| Milestone | Scope and exit criterion |
+| --- | --- |
+| Production hardening | Validate OS support floors, capture reliability, secure defaults, accessibility, and recovery. Verify targeted failures and review provider terms for the intended audience. |
+| Local persistence | Introduce SQLite for opt-in history after defining migrations, retention, deletion, and screenshot policy. Verify data deletion and upgrade behavior. |
+| Expanded AI functionality | Evaluate OCR, more modes, and additional providers with the same consent and cancellation guarantees. Verify each supported provider separately. |
+| macOS verification | Verify capture permissions and denial, Retina and multiple displays, overlay behavior, global shortcut, and Keychain on real hardware. Record OS and architecture coverage. |
+| Packaging | Build and test Windows installer and signed binaries. Validate signing and notarization for a verified macOS target before including it. |
+| Release | Approve supported platform matrix, provider terms, privacy copy, release and rollback process, and any update mechanism before publication. |

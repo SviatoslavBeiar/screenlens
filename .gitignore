@@ -1,0 +1,38 @@
+# Frontend, test and Rust build output
+/node_modules/
+/dist/
+/coverage/
+/.vite/
+/.vitest/
+*.tsbuildinfo
+/target/
+/src-tauri/target/
+/src-tauri/gen/schemas/
+
+# Local secrets, diagnostics and data
+.env
+.env.*
+!.env.example
+/.secrets/
+/.screenlens/
+/captures/
+/screenshots/
+*.log
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Local IDE and OS files
+/.idea/
+/.vs/
+/.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
