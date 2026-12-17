@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#f4f6fb, #141720);
+  --foreground: light-dark(#192136, #edf1fc);
+  --card: light-dark(#fff, #1d2230);
+  --muted: light-dark(#eef1f7, #292f40);
+  --muted-foreground: light-dark(#4e5971, #b6bfd5);
+  --border: light-dark(#d3dbe9, #3b465c);
+  --primary: light-dark(#2855af, #a5bfff);
+  --primary-foreground: light-dark(#fff, #10224e);
+}
+
+body {
+  @apply bg-background font-sans text-foreground antialiased;
+}
