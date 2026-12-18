@@ -61,13 +61,17 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 
 ## Phase 02 — Screen Capture and Region Selection
 
-**Status** — Pending. **Depends on** — Phase 01 tray and window lifecycle.
+**Status** — Manual Windows capture and clean exit verified. Display-matrix acceptance remains open. **Depends on** — Phase 01 tray and window lifecycle.
 
-- [ ] Spike `xcap` against native geometry and known pixel patterns before building out the overlay. Verify capture after existing app windows are hidden and before the overlay appears. Evaluate the Windows fallback if geometry or capture remains unreliable.
-- [ ] Implement region drag, Escape, one capture session at a time, and native cropping. Validate negative origins, inverted drags, clamping, fractional scale, empty drags, and stale session IDs in Rust. Display changes during a session cancel it cleanly.
+- [x] Validate `xcap` against native geometry and a synthetic pixel grid. Verify that app windows stay out of the captured image. Evaluate the Windows fallback if geometry or capture remains unreliable.
+- [x] Implement region drag, Escape, one capture session at a time, and native cropping. Validate negative origins, inverted drags, clamping, fractional scale, empty drags, and stale session IDs in Rust. Cancel selection on geometry changes and revalidate the display before cropping.
 - [ ] Accept when a user can select on either display, cropped pixels match the test pattern at mixed DPI, no ScreenLens window appears in the crop, and repeated or cancelled sessions leave the shortcut usable. A denied capture gives a safe error or a redacted frame from the OS.
 
 **Verification** — `cargo test --manifest-path src-tauri/Cargo.toml` and `npm.cmd run tauri dev`. Manually record display positions, scales, OS build, expected crop, observed crop, cancellation, and repeated captures. Use synthetic windows and discard images after checking.
+
+**Local evidence** — The clean npm install, TypeScript, two Vitest tests, Vite build, Rust formatting, Clippy, and six Rust tests passed. A generated pixel grid verified exact PNG crop dimensions and boundary pixels. The user confirmed successful Windows checks for the global shortcut, tray Capture, crop preview, Escape cancellation, repeat capture, and exclusion of the assistant and overlay. The `npm.cmd run tauri dev` session exited with code `0`, and a Windows process check found no remaining `screenlens.exe` process.
+
+**Remaining desktop checks** — Verify on a multi-monitor setup with mixed DPI, including a display left of or above the primary. The local host reported one attached display. The Rust geometry tests cover fractional scaling and negative origins, and live behavior on those layouts remains unverified.
 
 ## Phase 03 — Gemini API Integration
 

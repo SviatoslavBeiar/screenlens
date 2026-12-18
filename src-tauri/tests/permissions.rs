@@ -11,18 +11,37 @@ fn assistant_and_overlay_have_separate_local_permissions() {
     assert_eq!(assistant["windows"], json!(["assistant"]));
     assert_eq!(
         assistant["permissions"],
-        json!(["allow-assistant-status", "allow-retry-shortcut"])
+        json!([
+            "allow-assistant-status",
+            "allow-retry-shortcut",
+            "allow-assistant-state",
+            "allow-read-crop-preview",
+            "allow-discard-capture",
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+        ])
     );
     assert!(assistant.get("remote").is_none());
     assert_eq!(overlay["windows"], json!(["overlay"]));
-    assert_eq!(overlay["permissions"], json!([]));
+    assert_eq!(
+        overlay["permissions"],
+        json!([
+            "allow-selection-context",
+            "allow-submit-selection",
+            "allow-cancel-selection",
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+        ])
+    );
     assert!(overlay.get("remote").is_none());
     assert_eq!(
         config["app"]["security"]["capabilities"],
         json!(["assistant", "overlay"])
     );
     let windows = config["app"]["windows"].as_array().unwrap();
-    assert_eq!(windows.len(), 1);
+    assert_eq!(windows.len(), 2);
     assert_eq!(windows[0]["label"], "assistant");
     assert_eq!(windows[0]["visible"], false);
+    assert_eq!(windows[1]["label"], "overlay");
+    assert_eq!(windows[1]["visible"], false);
 }
