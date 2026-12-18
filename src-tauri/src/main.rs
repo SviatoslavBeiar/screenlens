@@ -1,14 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod capture;
 mod capture_lifecycle;
+mod credentials;
+mod gemini_settings;
 
 use capture_lifecycle::{begin_capture, CaptureState, OVERLAY};
 use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager, WindowEvent,
+    AppHandle, Emitter, Manager, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -76,6 +79,7 @@ fn show_assistant(app: &AppHandle) {
 fn main() {
     tauri::Builder::default()
         .manage(CaptureState::default())
+        .manage(gemini_settings::GeminiSettings::new())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -94,6 +98,13 @@ fn main() {
             capture_lifecycle::selection_context,
             capture_lifecycle::submit_selection,
             capture_lifecycle::cancel_selection,
+            gemini_settings::gemini_settings,
+            gemini_settings::save_gemini_preferences,
+            gemini_settings::enter_gemini_key,
+            gemini_settings::remove_gemini_key,
+            gemini_settings::test_gemini_connection,
+            gemini_settings::start_synthetic_analysis,
+            gemini_settings::cancel_synthetic_analysis,
         ])
         .setup(|app| {
             let capture = MenuItem::with_id(app, "capture", "Capture", true, None::<&str>)?;
@@ -111,8 +122,16 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "capture" => begin_capture(app),
-                    "settings" if !capture_lifecycle::busy(app) => show_assistant(app),
+                    "settings" if !capture_lifecycle::busy(app) => {
+                        show_assistant(app);
+                        let _ = app.emit_to(
+                            tauri::EventTarget::webview_window(ASSISTANT),
+                            "open-gemini-settings",
+                            (),
+                        );
+                    }
                     "quit" => {
+                        gemini_settings::dismiss(app);
                         if let Err(error) = app.global_shortcut().unregister_all() {
                             eprintln!("Could not release the ScreenLens shortcut: {error}");
                         }
@@ -131,6 +150,7 @@ fn main() {
             if window.label() == ASSISTANT {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
+                    gemini_settings::dismiss(window.app_handle());
                     capture_lifecycle::close_assistant(window.app_handle());
                     if let Err(error) = window.hide() {
                         eprintln!("Could not hide ScreenLens: {error}");

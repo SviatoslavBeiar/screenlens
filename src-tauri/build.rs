@@ -8,7 +8,21 @@ fn main() {
         "selection_context",
         "submit_selection",
         "cancel_selection",
+        "gemini_settings",
+        "save_gemini_preferences",
+        "enter_gemini_key",
+        "remove_gemini_key",
+        "test_gemini_connection",
+        "start_synthetic_analysis",
+        "cancel_synthetic_analysis",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("build ScreenLens Tauri permissions");
+    #[cfg(windows)]
+    {
+        println!("cargo:rerun-if-changed=resources/gemini_key.rc");
+        embed_resource::compile("resources/gemini_key.rc", embed_resource::NONE)
+            .manifest_required()
+            .expect("compile native Gemini key dialog");
+    }
 }

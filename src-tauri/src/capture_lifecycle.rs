@@ -46,6 +46,9 @@ pub fn busy(app: &AppHandle) -> bool {
 }
 
 pub fn begin_capture(app: &AppHandle) {
+    if crate::gemini_settings::busy(app) {
+        return;
+    }
     let Some(id) = app.state::<CaptureState>().lock().unwrap().begin() else {
         return;
     };

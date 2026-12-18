@@ -75,13 +75,17 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 
 ## Phase 03 — Gemini API Integration
 
-**Status** — Pending. **Depends on** — Phase 02 prepared crop and access to a Gemini project for live verification.
+**Status** — Approved for the Windows PoC. Live cancellation remains unverified. **Depends on** — Phase 02 and access to a Gemini project for live verification.
 
-- [ ] Implement native key entry, replacement and removal in Windows Credential Manager, model configuration, and the Rust Gemini provider. Resolve the model from current provider documentation and confirm image input, text output, and streaming in the test project.
-- [ ] Implement fixed prompts, bounded inline PNG requests, SSE parsing, deadlines, cancellation, and structured errors. Use a fake or loopback fixture for chunk splits, partial streams, offline behavior, quota, authorization, blocked output, and cancellation before and during a stream. CI uses offline fixtures.
+- [x] Implement native key entry, replacement and removal, Windows Credential Manager, editable model configuration, and the Rust Gemini provider. Confirm image input, text output, and streaming in the test project.
+- [x] Implement fixed prompts, bounded inline PNG requests, SSE parsing, deadlines, cancellation, and structured errors. Use a fake or loopback fixture for chunk splits, partial streams, offline behavior, quota, authorization, blocked output, and cancellation before and during a stream. CI uses offline fixtures.
 - [ ] Accept when a developer-only live verification sends an explicitly approved synthetic crop with the user-provided key, receives text incrementally, and can cancel the stream. Verify missing or rejected keys, unavailable vault, and unsupported model are actionable. Record the model and outcome without storing credentials or payload data.
 
 **Verification** — `cargo test --locked --manifest-path src-tauri/Cargo.toml` and `npm.cmd run tauri dev` for the approved live check using a native key prompt. Keep the synthetic live test separate from ordinary CI.
+
+**Local evidence** — Clean npm install, TypeScript, three Vitest tests, Vite build, Rust formatting, Clippy, and 18 Rust tests passed. Loopback fixtures covered HTTP failures, deadlines, SSE boundaries, and cancellation. The Windows application launched, and the executable contains the native `ES_PASSWORD` edit control. Google documents image input and text output for `gemini-3.8-flash`. Models are configured per project and availability is confirmed through the live test. [Gemini 3.8 Flash](https://aistudio.google.com/docs/models/gemini-3.8-flash)
+
+**Live verification** — With `gemini-3.5-flash-lite`, **Test connection** passed and Explain reached **Response complete** with a relevant analysis of the bundled synthetic image. The user confirmed key replacement, invalid credential handling, key removal, valid-key restoration, and connection after restoration. The previous dev session exited with code `0`. After relaunch, credential metadata and Settings confirmed persistence. Both authorized cancellation attempts completed before Cancel took effect, so live cancellation remains unverified. Offline cancellation and missing-credential tests passed. Earlier runs with `gemini-3.8-flash` produced a timeout and a provider rejection. Their cause remains unverified.
 
 ## Phase 04 — Floating AI Assistant
 

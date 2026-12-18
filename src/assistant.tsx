@@ -3,11 +3,14 @@ import { useEffect, useState } from "react"
 import { readShortcutStatus, retryShortcut, type ShortcutStatus } from "@/assistant-ipc"
 import { Button } from "@/components/ui/button"
 import { CapturePreview } from "@/capture-preview"
+import { onDismissGeminiSettings, onOpenGeminiSettings } from "@/gemini-ipc"
+import { GeminiSettings } from "@/gemini-settings"
 
 export function Assistant() {
   const [status, setStatus] = useState<ShortcutStatus>()
   const [failed, setFailed] = useState(false)
   const [retrying, setRetrying] = useState(false)
+  const [settings, setSettings] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -16,6 +19,15 @@ export function Assistant() {
       () => { if (active) setFailed(true) },
     )
     return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    const open = onOpenGeminiSettings(() => setSettings(true))
+    const dismiss = onDismissGeminiSettings(() => setSettings(false))
+    return () => {
+      void open.then((stop) => stop()).catch(() => {})
+      void dismiss.then((stop) => stop()).catch(() => {})
+    }
   }, [])
 
   async function handleRetry() {
@@ -32,10 +44,12 @@ export function Assistant() {
 
   return (
     <main className="mx-auto grid max-w-lg gap-5 p-6">
+      {settings ? <GeminiSettings close={() => setSettings(false)} /> : <>
       <header className="flex items-center gap-3">
         <div className="grid size-10 place-items-center rounded-lg bg-primary text-primary-foreground">
           <Aperture aria-hidden="true" size={22} />
         </div>
+        <Button type="button" variant="outline" className="ml-auto" onClick={() => setSettings(true)}>Settings</Button>
         <div>
           <h1 className="text-xl font-semibold tracking-tight">ScreenLens</h1>
           <p className="text-sm text-muted-foreground">Select and preview a screen region.</p>
@@ -64,6 +78,7 @@ export function Assistant() {
         )}
       </section>
       <p className="text-xs text-muted-foreground">Close this window to return to the tray. To exit ScreenLens, choose Quit from the tray menu.</p>
+      </>}
     </main>
   )
 }
