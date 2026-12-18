@@ -5,5 +5,5 @@ import { Overlay } from "@/overlay"
 import "./index.css"
 
 const overlay = new URLSearchParams(location.search).has("overlay")
-if (overlay) document.documentElement.classList.add("capture-overlay")
+document.documentElement.classList.add(overlay ? "capture-overlay" : "assistant-theme")
 createRoot(document.getElementById("root")!).render(<StrictMode>{overlay ? <Overlay /> : <Assistant />}</StrictMode>)

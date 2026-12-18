@@ -17,13 +17,15 @@ fn assistant_and_overlay_have_separate_local_permissions() {
             "allow-assistant-state",
             "allow-read-crop-preview",
             "allow-discard-capture",
+            "allow-capture-again",
             "allow-gemini-settings",
             "allow-save-gemini-preferences",
             "allow-enter-gemini-key",
             "allow-remove-gemini-key",
             "allow-test-gemini-connection",
-            "allow-start-synthetic-analysis",
-            "allow-cancel-synthetic-analysis",
+            "allow-start-analysis",
+            "allow-cancel-analysis",
+            "clipboard-manager:allow-write-text",
             "core:event:allow-listen",
             "core:event:allow-unlisten"
         ])

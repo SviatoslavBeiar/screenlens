@@ -11,6 +11,7 @@ export const readCapture = () => invoke<AssistantCapture>("assistant_state")
 export const readSelection = () => invoke<SelectionContext | null>("selection_context")
 export const readPreview = (sessionId: number) => invoke<ArrayBuffer>("read_crop_preview", { sessionId })
 export const discardCapture = (sessionId: number) => invoke<void>("discard_capture", { sessionId })
+export const captureAgain = () => invoke<void>("capture_again")
 export const cancelSelection = (sessionId: number) => invoke<void>("cancel_selection", { sessionId })
 export const submitSelection = (sessionId: number, dragEndpoints: DragEndpoints) =>
   invoke<void>("submit_selection", { sessionId, dragEndpoints })
@@ -24,6 +25,7 @@ export function captureErrorMessage(error: unknown) {
     case "too_large": return "This display or image exceeds the capture size limit. Try a smaller region or another display."
     case "stale_session": return "This capture has ended. Start another capture."
     case "preview_failed": return "The capture preview could not be prepared. Try another capture."
+    case "busy": return "Finish or cancel the current operation before starting another capture."
     default: return "Screen capture is unavailable on this desktop. Try another application or display."
   }
 }

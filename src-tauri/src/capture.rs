@@ -15,6 +15,7 @@ pub enum CaptureError {
     TooLarge,
     StaleSession,
     PreviewFailed,
+    Busy,
     WrongWindow,
 }
 
@@ -276,6 +277,12 @@ impl Sessions {
             Stage::Review(preview) => Some(preview),
             _ => None,
         }
+    }
+
+    pub fn reviewed(&self, session_id: u32) -> Result<&Preview, CaptureError> {
+        self.preview()
+            .filter(|preview| preview.meta.session_id == session_id)
+            .ok_or(CaptureError::StaleSession)
     }
 
     pub fn discard(&mut self, expected: Option<u32>) {

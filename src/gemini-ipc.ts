@@ -11,7 +11,8 @@ export type GeminiView = {
   nextRequestId: number
 }
 export type Ticket = { sessionId: number; requestId: number }
-type AnalysisEvent = Ticket & (
+export type AnalysisImage = { kind: "synthetic" } | { kind: "capture"; captureSessionId: number }
+export type AnalysisEvent = Ticket & (
   | { kind: "delta"; text: string }
   | { kind: "done" | "cancelled" }
   | { kind: "error"; code: string }
@@ -22,14 +23,20 @@ export const saveGeminiPreferences = (preferences: GeminiPreferences) => invoke<
 export const enterGeminiKey = () => invoke<void>("enter_gemini_key")
 export const removeGeminiKey = () => invoke<void>("remove_gemini_key")
 export const testGeminiConnection = () => invoke<void>("test_gemini_connection")
-export const cancelSyntheticAnalysis = (ticket: Ticket) => invoke<void>("cancel_synthetic_analysis", ticket)
+export const cancelAnalysis = (ticket: Ticket) => invoke<void>("cancel_analysis", ticket)
 export const onOpenGeminiSettings = (open: () => void) => listen("open-gemini-settings", open)
 export const onDismissGeminiSettings = (close: () => void) => listen("gemini-settings-dismissed", close)
 
-export function sendSyntheticImage(ticket: Ticket, mode: Mode, receive: (event: AnalysisEvent) => void) {
+export function startAnalysis(
+  ticket: Ticket,
+  image: AnalysisImage,
+  mode: Mode,
+  targetLanguage: string | undefined,
+  receive: (event: AnalysisEvent) => void,
+) {
   const channel = new Channel<AnalysisEvent>()
   channel.onmessage = receive
-  return invoke<void>("start_synthetic_analysis", { ...ticket, mode, approved: true, channel })
+  return invoke<void>("start_analysis", { request: { ...ticket, image, mode, targetLanguage, approved: true }, channel })
 }
 
 export function geminiError(error: unknown) {
@@ -51,8 +58,11 @@ export function geminiError(error: unknown) {
     case "interrupted_stream": return "The Gemini stream ended early. Any visible answer is incomplete."
     case "output_limit": return "The response reached its output limit. The visible answer is incomplete."
     case "busy": return "Finish or cancel the current Gemini operation first."
-    case "stale_request": return "This verification request expired. Reopen Settings and try again."
-    case "invalid_image": return "The bundled test image could not be sent."
+    case "stale_request": return "This Gemini request expired. Try sending again."
+    case "stale_capture": return "This capture has ended. Select a region again."
+    case "image_too_large": return "The reviewed image exceeds the 8 MiB Gemini upload limit. Capture a smaller region."
+    case "invalid_image": return "The selected image could not be sent. Capture a new region or reopen Settings for the sample."
+    case "consent_required": return "Use Send to Gemini to approve sharing this image."
     default: return "Gemini rejected the operation. Check your project access and model capabilities."
   }
 }

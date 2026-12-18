@@ -80,6 +80,7 @@ fn main() {
     tauri::Builder::default()
         .manage(CaptureState::default())
         .manage(gemini_settings::GeminiSettings::new())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -95,6 +96,7 @@ fn main() {
             capture_lifecycle::assistant_state,
             capture_lifecycle::read_crop_preview,
             capture_lifecycle::discard_capture,
+            capture_lifecycle::capture_again,
             capture_lifecycle::selection_context,
             capture_lifecycle::submit_selection,
             capture_lifecycle::cancel_selection,
@@ -103,8 +105,8 @@ fn main() {
             gemini_settings::enter_gemini_key,
             gemini_settings::remove_gemini_key,
             gemini_settings::test_gemini_connection,
-            gemini_settings::start_synthetic_analysis,
-            gemini_settings::cancel_synthetic_analysis,
+            gemini_settings::start_analysis,
+            gemini_settings::cancel_analysis,
         ])
         .setup(|app| {
             let capture = MenuItem::with_id(app, "capture", "Capture", true, None::<&str>)?;
@@ -122,7 +124,10 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "capture" => begin_capture(app),
-                    "settings" if !capture_lifecycle::busy(app) => {
+                    "settings"
+                        if gemini_settings::while_idle(app, || !capture_lifecycle::busy(app))
+                            == Ok(true) =>
+                    {
                         show_assistant(app);
                         let _ = app.emit_to(
                             tauri::EventTarget::webview_window(ASSISTANT),

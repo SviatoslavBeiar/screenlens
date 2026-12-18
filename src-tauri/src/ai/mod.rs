@@ -20,6 +20,8 @@ pub enum AiError {
     Blocked,
     Empty,
     InvalidImage,
+    ImageTooLarge,
+    StaleCapture,
     MalformedStream,
     InterruptedStream,
     OutputLimit,

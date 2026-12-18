@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::{prompt, sse::Decoder, validate_language, AiError, Mode};
 
 const ORIGIN: &str = "https://generativelanguage.googleapis.com";
-const MAX_PNG: usize = 8 * 1024 * 1024;
+pub const MAX_PNG: usize = 8 * 1024 * 1024;
 const MAX_TEXT: usize = 128 * 1024;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const API_KEY_HEADER: &str = "x-goog-api-key";

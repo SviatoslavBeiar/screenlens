@@ -89,12 +89,15 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 
 ## Phase 04 — Floating AI Assistant
 
-**Status** — Pending. **Depends on** — Phases 02 and 03 capture and provider contracts.
+**Status** — Approved for the Windows PoC after user verification. **Depends on** — Phases 02 and 03 capture and provider contracts.
 
-- [ ] Add the floating crop preview, explicit **Send to Gemini** action, Explain, Translate with a target language, Fix Code, and result streaming. Add cancellation, progress, failure, and partial-result states.
-- [ ] Accept when all modes use the reviewed crop and the window supports keyboard interaction. A selection alone sends no request. The UI ignores stale deltas and releases preview URLs when the session ends. Markdown tests cover raw HTML, embedded media, and active links.
+- [x] Add the floating crop preview, explicit **Send to Gemini** action, Explain, Translate with a target language, Fix Code, and result streaming. Add cancellation, progress, failure, and partial-result states.
+- [x] Verify the reviewed crop, analysis modes, streaming, and capture and tray lifecycle on Windows. Verify the explicit send requirement with offline tests.
+- [ ] Record a dedicated keyboard navigation check in the assistant. The manual report did not detail this case.
 
-**Verification** — `npm.cmd run test`, `npm.cmd run typecheck`, and `npm.cmd run tauri dev` for live and offline UI smoke tests. Exercise discard before send, cancel while streaming, close, and immediate recapture.
+**Automated verification** — All common checks passed on Windows x64, including 8 Vitest tests and 19 Rust tests (18 unit, 1 capability integration). Coverage includes consent, exact crop bytes, streaming and cancellation against local fixtures, stale events, preview cleanup, missing credentials, and safe Markdown. Phase 04 automated checks made no live Gemini requests.
+
+**Manual verification** — The user verified capture and preview, Explain on retry, Translate, Fix Code, incremental streaming and Markdown rendering, copy, live cancellation, capture again, discard, tray lifecycle, and Quit on Windows. The earlier Explain failure did not recur and its cause remains unverified. Multi-monitor and mixed-DPI verification remain open. The Phase 04 cancellation pass applies to the floating assistant. The Phase 03 synthetic cancellation result remains as recorded above.
 
 ## Phase 05 — Proof of Concept Verification
 
