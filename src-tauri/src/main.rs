@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod capture;
+mod capture_lifecycle;
+
+use capture_lifecycle::{begin_capture, CaptureState, OVERLAY};
 use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -57,11 +61,6 @@ fn retry_shortcut(app: AppHandle) -> ShortcutStatus {
     status
 }
 
-// Tray Capture and the shortcut share the entry point Phase 02 will extend.
-fn begin_capture(app: &AppHandle) {
-    show_assistant(app);
-}
-
 fn show_assistant(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(ASSISTANT) {
         if let Err(error) = window
@@ -76,6 +75,7 @@ fn show_assistant(app: &AppHandle) {
 
 fn main() {
     tauri::Builder::default()
+        .manage(CaptureState::default())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -85,7 +85,16 @@ fn main() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![assistant_status, retry_shortcut])
+        .invoke_handler(tauri::generate_handler![
+            assistant_status,
+            retry_shortcut,
+            capture_lifecycle::assistant_state,
+            capture_lifecycle::read_crop_preview,
+            capture_lifecycle::discard_capture,
+            capture_lifecycle::selection_context,
+            capture_lifecycle::submit_selection,
+            capture_lifecycle::cancel_selection,
+        ])
         .setup(|app| {
             let capture = MenuItem::with_id(app, "capture", "Capture", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
@@ -102,7 +111,7 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "capture" => begin_capture(app),
-                    "settings" => show_assistant(app),
+                    "settings" if !capture_lifecycle::busy(app) => show_assistant(app),
                     "quit" => {
                         if let Err(error) = app.global_shortcut().unregister_all() {
                             eprintln!("Could not release the ScreenLens shortcut: {error}");
@@ -122,9 +131,23 @@ fn main() {
             if window.label() == ASSISTANT {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
+                    capture_lifecycle::close_assistant(window.app_handle());
                     if let Err(error) = window.hide() {
                         eprintln!("Could not hide ScreenLens: {error}");
                     }
+                }
+            } else if window.label() == OVERLAY {
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        capture_lifecycle::close_overlay(window.app_handle());
+                    }
+                    WindowEvent::Moved(_)
+                    | WindowEvent::Resized(_)
+                    | WindowEvent::ScaleFactorChanged { .. } => {
+                        capture_lifecycle::overlay_geometry_changed(window.app_handle());
+                    }
+                    _ => {}
                 }
             }
         })

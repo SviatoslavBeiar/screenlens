@@ -4,6 +4,10 @@ import { Assistant } from "@/assistant"
 import { readShortcutStatus, retryShortcut } from "@/assistant-ipc"
 
 vi.mock("@/assistant-ipc")
+vi.mock("@/capture-ipc", () => ({
+  readCapture: async () => ({ preview: null, error: null }),
+  onCaptureChanged: async () => () => {},
+}))
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()

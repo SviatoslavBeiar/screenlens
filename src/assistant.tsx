@@ -2,6 +2,7 @@ import { Aperture, CircleAlert, Keyboard } from "lucide-react"
 import { useEffect, useState } from "react"
 import { readShortcutStatus, retryShortcut, type ShortcutStatus } from "@/assistant-ipc"
 import { Button } from "@/components/ui/button"
+import { CapturePreview } from "@/capture-preview"
 
 export function Assistant() {
   const [status, setStatus] = useState<ShortcutStatus>()
@@ -37,10 +38,11 @@ export function Assistant() {
         </div>
         <div>
           <h1 className="text-xl font-semibold tracking-tight">ScreenLens</h1>
-          <p className="text-sm text-muted-foreground">Screen selection is coming in Phase 02.</p>
+          <p className="text-sm text-muted-foreground">Select and preview a screen region.</p>
         </div>
       </header>
 
+      <CapturePreview />
       <section className="rounded-lg border border-border bg-card p-4" aria-labelledby="shortcut-heading">
         <h2 id="shortcut-heading" className="flex items-center gap-2 text-sm font-semibold">
           <Keyboard aria-hidden="true" size={16} /> Global shortcut
@@ -51,7 +53,7 @@ export function Assistant() {
           <p role="status" className="mt-3 flex items-start gap-2 text-sm text-muted-foreground">
             {status?.registered === false && <CircleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />}
             {retrying || !status ? "Checking the shortcut…" : status.registered
-              ? "Ready. This shortcut opens ScreenLens from another app."
+              ? "Ready. This shortcut starts a capture from another app."
               : "Shortcut unavailable. If another app uses it, release the shortcut and retry. Capture is still available from the system tray."}
           </p>
         )}

@@ -4,7 +4,9 @@ ScreenLens is a planned desktop assistant for asking AI about a visible part of 
 
 ## Project status
 
-Phase 01 is complete after local Windows verification. The tray's **Capture** and **Settings** actions open the assistant shell. **Ctrl+Alt+Shift+S** opens it from another application. If Windows cannot register the shortcut, the shell explains how to retry and tray Capture remains available. Closing the assistant returns it to the tray. Choose **Quit** from the tray to exit. The desktop smoke test verified tray Capture, clean process exit after Quit, shortcut activation from File Explorer, and conflict recovery. Screen selection and AI requests are still future phases. See the [Phase 01 verification record](PLANS.md#phase-01--project-foundation).
+Phase 02 implements region selection on Windows. Use **Ctrl+Alt+Shift+S** or tray **Capture**, drag to select one region on the display under the pointer, and press **Esc** to cancel. The floating assistant shows the crop and its pixel dimensions. Use **Discard capture** to clear it. If the shortcut is unavailable, open tray **Settings** to retry registration. Closing the assistant returns it to the tray. Choose **Quit** to exit.
+
+The automated checks passed. The Windows smoke test covered shortcut and tray capture, crop preview, Escape cancellation, repeat capture, and exclusion of ScreenLens windows. The dev session exited cleanly with no ScreenLens process remaining. Multi-monitor and mixed-DPI behavior still need live verification. See the [Phase 02 verification record](PLANS.md#phase-02--screen-capture-and-region-selection).
 
 Windows 10 and 11 are the target platforms. macOS is planned and awaits verification. Linux is out of scope.
 
@@ -27,4 +29,4 @@ If Rust was installed without modifying PATH, prepend `$env:USERPROFILE\.cargo\b
 
 ## Privacy and Gemini access
 
-ScreenLens will keep captures in memory and send only the reviewed crop and mode instructions to Gemini when you choose **Send to Gemini**. The app will use a key you supply and store it in Windows Credential Manager. ScreenLens itself requires no account. A Gemini project and compatible key are required for live AI requests. Use synthetic content for the PoC run. [Gemini API key guide](https://aistudio.google.com/docs/api-key), [Gemini API terms](https://aistudio.google.com/docs/terms)
+ScreenLens keeps capture pixels in memory. The Gemini phase will add an explicit **Send to Gemini** action for the reviewed crop and mode instructions. It will store the key you supply in Windows Credential Manager. ScreenLens itself requires no account. A Gemini project and compatible key are required for live AI requests. Use synthetic content for the PoC run. [Gemini API key guide](https://aistudio.google.com/docs/api-key), [Gemini API terms](https://aistudio.google.com/docs/terms)

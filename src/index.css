@@ -27,3 +27,9 @@
 body {
   @apply bg-background font-sans text-foreground antialiased;
 }
+
+.capture-overlay,
+.capture-overlay body {
+  background: transparent;
+  overflow: hidden;
+}

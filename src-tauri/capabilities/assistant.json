@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "assistant",
-  "description": "Allows the local assistant to inspect and retry the global shortcut.",
+  "description": "Allows the local assistant to manage the shortcut and review the current crop.",
   "windows": ["assistant"],
-  "permissions": ["allow-assistant-status", "allow-retry-shortcut"]
+  "permissions": ["allow-assistant-status", "allow-retry-shortcut", "allow-assistant-state", "allow-read-crop-preview", "allow-discard-capture", "core:event:allow-listen", "core:event:allow-unlisten"]
 }
