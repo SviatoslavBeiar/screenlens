@@ -46,12 +46,15 @@ pub fn busy(app: &AppHandle) -> bool {
 }
 
 pub fn begin_capture(app: &AppHandle) {
-    if crate::gemini_settings::busy(app) {
-        return;
-    }
-    let Some(id) = app.state::<CaptureState>().lock().unwrap().begin() else {
-        return;
-    };
+    let _ = start_capture(app);
+}
+
+fn start_capture(app: &AppHandle) -> Result<(), CaptureError> {
+    let id = crate::gemini_settings::while_idle(app, || {
+        app.state::<CaptureState>().lock().unwrap().begin()
+    })
+    .map_err(|_| CaptureError::Busy)?
+    .ok_or(CaptureError::Busy)?;
     let display = (|| {
         let pointer = app
             .cursor_position()
@@ -71,7 +74,10 @@ pub fn begin_capture(app: &AppHandle) {
     notify(app, ASSISTANT);
     let display = match display {
         Ok(display) => display,
-        Err(error) => return fail(app, id, error),
+        Err(error) => {
+            fail(app, id, error);
+            return Ok(());
+        }
     };
 
     let app = app.clone();
@@ -85,6 +91,7 @@ pub fn begin_capture(app: &AppHandle) {
             }
         });
     });
+    Ok(())
 }
 
 fn display_still_present(app: &AppHandle, display: Display) -> bool {
@@ -277,21 +284,27 @@ pub fn read_crop_preview(window: WebviewWindow, session_id: u32) -> Result<Respo
     permit(&window, ASSISTANT)?;
     let state = window.state::<CaptureState>();
     let state = state.lock().unwrap();
-    let preview = state
-        .preview()
-        .filter(|preview| preview.meta.session_id == session_id)
-        .ok_or(CaptureError::StaleSession)?;
+    let preview = state.reviewed(session_id)?;
     Ok(Response::new(preview.png.clone()))
+}
+
+#[tauri::command]
+pub fn capture_again(window: WebviewWindow) -> Result<(), CaptureError> {
+    permit(&window, ASSISTANT)?;
+    start_capture(window.app_handle())
 }
 
 #[tauri::command]
 pub fn discard_capture(window: WebviewWindow, session_id: u32) -> Result<(), CaptureError> {
     permit(&window, ASSISTANT)?;
-    window
-        .state::<CaptureState>()
-        .lock()
-        .unwrap()
-        .discard(Some(session_id));
+    crate::gemini_settings::while_idle(window.app_handle(), || {
+        let state = window.state::<CaptureState>();
+        let mut state = state.lock().unwrap();
+        state.reviewed(session_id)?;
+        state.discard(Some(session_id));
+        Ok(())
+    })
+    .map_err(|_| CaptureError::Busy)??;
     notify(window.app_handle(), ASSISTANT);
     Ok(())
 }

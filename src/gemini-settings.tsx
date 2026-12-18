@@ -1,28 +1,25 @@
 import { useEffect, useRef, useState } from "react"
+import { AnalysisPanel, fieldClass } from "@/analysis-panel"
 import sampleImage from "@/assets/gemini-sample.png"
 import { Button } from "@/components/ui/button"
 import {
-  cancelSyntheticAnalysis, enterGeminiKey, geminiError, readGeminiSettings,
-  removeGeminiKey, saveGeminiPreferences, sendSyntheticImage, testGeminiConnection,
-  type GeminiPreferences, type GeminiView, type Mode, type Ticket,
+  enterGeminiKey, geminiError, readGeminiSettings,
+  removeGeminiKey, saveGeminiPreferences, testGeminiConnection,
+  type GeminiPreferences, type GeminiView,
 } from "@/gemini-ipc"
+import { useAnalysis } from "@/use-analysis"
 
-const fieldClass = "min-w-0 rounded-md border border-border bg-background px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-primary"
 const defaults: GeminiPreferences = { modelId: "", targetLanguage: "en" }
 const credentials = { missing: "No API key stored", configured: "API key stored", unavailable: "Credential Manager unavailable" }
 
 export function GeminiSettings({ close }: { close: () => void }) {
   const [view, setView] = useState<GeminiView>()
   const [draft, setDraft] = useState<GeminiPreferences>()
-  const [mode, setMode] = useState<Mode>("explain")
   const [pending, setPending] = useState(false)
-  const [running, setRunning] = useState(false)
-  const [cancelling, setCancelling] = useState(false)
   const [status, setStatus] = useState("")
   const [error, setError] = useState("")
-  const [output, setOutput] = useState("")
-  const active = useRef<Ticket>(undefined)
   const alive = useRef(false)
+  const analysis = useAnalysis({ kind: "synthetic" })
   const preferences = draft ?? view?.preferences ?? defaults
 
   async function refresh() {
@@ -34,11 +31,7 @@ export function GeminiSettings({ close }: { close: () => void }) {
   useEffect(() => {
     alive.current = true
     void refresh().catch((cause) => { if (alive.current) setError(geminiError(cause)) })
-    return () => {
-      alive.current = false
-      if (active.current) void cancelSyntheticAnalysis(active.current).catch(() => {})
-      active.current = undefined
-    }
+    return () => { alive.current = false }
   }, [])
 
   async function act(action: () => Promise<void>, success?: string) {
@@ -56,52 +49,7 @@ export function GeminiSettings({ close }: { close: () => void }) {
     }
   }
 
-  function finish() {
-    active.current = undefined
-    setRunning(false)
-    setCancelling(false)
-    void refresh().catch((cause) => setError(geminiError(cause)))
-  }
-
-  function send() {
-    if (!view || active.current) return
-    const ticket = { sessionId: view.sessionId, requestId: view.nextRequestId }
-    active.current = ticket
-    setOutput("")
-    setError("")
-    setStatus("Sending the synthetic image to Gemini…")
-    setRunning(true)
-    void sendSyntheticImage(ticket, mode, (event) => {
-      if (!alive.current || active.current !== ticket || event.sessionId !== ticket.sessionId || event.requestId !== ticket.requestId) return
-      switch (event.kind) {
-        case "delta": setOutput((text) => text + event.text); setStatus("Receiving response…"); return
-        case "done": setStatus("Response complete."); break
-        case "cancelled": setStatus("Cancelled. Any visible answer is incomplete."); break
-        case "error": setStatus(""); setError(geminiError(event.code)); break
-      }
-      finish()
-    }).catch((cause) => {
-      if (alive.current && active.current === ticket) {
-        setStatus("")
-        setError(geminiError(cause))
-        finish()
-      }
-    })
-  }
-
-  function cancel() {
-    const ticket = active.current
-    if (!ticket) return
-    setCancelling(true)
-    void cancelSyntheticAnalysis(ticket).catch((cause) => {
-      if (active.current === ticket) {
-        setError(geminiError(cause))
-        setCancelling(false)
-      }
-    })
-  }
-
-  const disabled = pending || running
+  const disabled = pending || analysis.running
   const modelSaved = Boolean(view?.preferences.modelId) && !draft
   const ready = view?.credentialStatus === "configured" && modelSaved
   return (
@@ -138,21 +86,13 @@ export function GeminiSettings({ close }: { close: () => void }) {
         </div>
       </form>
       {view?.settingsError && <p role="alert" className="text-sm">{geminiError(view.settingsError)}</p>}
+      {status && <p role="status" className="text-sm">{status}</p>}
+      {error && <p role="alert" className="text-sm">{error}</p>}
       <section className="grid gap-2 rounded-lg border border-border bg-card p-3" aria-label="Synthetic image verification">
-        <p className="text-sm">This test sends the bundled sample image to Gemini. Your screen captures stay local.</p>
+        <p className="text-sm">Developer verification sends the bundled sample image to Gemini.</p>
         <img src={sampleImage} alt="Synthetic sample showing a JavaScript function with a subtraction bug" className="max-h-36 w-full rounded object-contain" />
-        <label className="grid gap-1 text-sm">Analysis mode
-          <select className={fieldClass} value={mode} disabled={running} onChange={(event) => setMode(event.target.value as Mode)}>
-            <option value="explain">Explain</option><option value="translate">Translate</option><option value="fix_code">Fix Code</option>
-          </select>
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={disabled || !ready} onClick={send}>Send synthetic image to Gemini</Button>
-          {running && <Button type="button" variant="outline" disabled={cancelling} onClick={cancel}>Cancel response</Button>}
-        </div>
-        {status && <p role="status" className="text-sm">{status}</p>}
-        {error && <p role="alert" className="text-sm">{error}</p>}
-        {output && <pre aria-label="Gemini response" className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-2 text-sm">{output}</pre>}
+        <AnalysisPanel analysis={analysis} defaultLanguage={view?.preferences.targetLanguage ?? defaults.targetLanguage}
+          disabled={disabled || !ready} synthetic />
       </section>
     </section>
   )

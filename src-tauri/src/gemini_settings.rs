@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     fs::File,
     io::Read,
     path::{Path, PathBuf},
@@ -11,9 +12,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     ai::{
-        gemini::{AnalysisInput, GeminiProvider, ModelId},
+        gemini::{AnalysisInput, GeminiProvider, ModelId, MAX_PNG},
         validate_language, AiError, Mode,
     },
+    capture::Sessions,
+    capture_lifecycle::CaptureState,
     credentials::{self, CredentialStatus, Vault},
     ASSISTANT,
 };
@@ -231,13 +234,11 @@ fn permit(window: &WebviewWindow) -> Result<(), AiError> {
     }
 }
 
-pub fn busy(app: &AppHandle) -> bool {
-    app.state::<GeminiSettings>()
-        .gate
-        .lock()
-        .unwrap()
-        .ensure_idle()
-        .is_err()
+pub fn while_idle<T>(app: &AppHandle, action: impl FnOnce() -> T) -> Result<T, AiError> {
+    let state = app.state::<GeminiSettings>();
+    let gate = state.gate.lock().unwrap();
+    gate.ensure_idle()?;
+    Ok(action())
 }
 
 pub fn dismiss(app: &AppHandle) {
@@ -332,30 +333,80 @@ pub async fn test_gemini_connection(window: WebviewWindow) -> Result<(), AiError
     provider.check_model(&key, &model).await
 }
 
-#[tauri::command]
-pub fn start_synthetic_analysis(
-    window: WebviewWindow,
+#[derive(Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+enum AnalysisImage {
+    Synthetic,
+    Capture { capture_session_id: u32 },
+}
+
+impl AnalysisImage {
+    fn reviewed_png(
+        self,
+        captures: &Sessions,
+        approved: bool,
+    ) -> Result<Cow<'static, [u8]>, AiError> {
+        if !approved {
+            return Err(AiError::ConsentRequired);
+        }
+        match self {
+            Self::Synthetic => Ok(Cow::Borrowed(FIXTURE)),
+            Self::Capture { capture_session_id } => {
+                let preview = captures
+                    .reviewed(capture_session_id)
+                    .map_err(|_| AiError::StaleCapture)?;
+                if preview.png.len() > MAX_PNG {
+                    return Err(AiError::ImageTooLarge);
+                }
+                Ok(Cow::Owned(preview.png.clone()))
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnalysisRequest {
     session_id: u32,
     request_id: u32,
     mode: Mode,
+    target_language: Option<String>,
+    image: AnalysisImage,
     approved: bool,
+}
+
+#[tauri::command]
+pub fn start_analysis(
+    window: WebviewWindow,
+    request: AnalysisRequest,
     channel: Channel<AnalysisEvent>,
 ) -> Result<(), AiError> {
     permit(&window)?;
-    if !approved {
-        return Err(AiError::ConsentRequired);
-    }
     let app = window.app_handle();
     let state = app.state::<GeminiSettings>();
     let ticket = Ticket {
-        session_id,
-        request_id,
+        session_id: request.session_id,
+        request_id: request.request_id,
     };
     let mut gate = state.gate.lock().unwrap();
     gate.check(ticket)?;
+    let png = request.image.reviewed_png(
+        &app.state::<CaptureState>().lock().unwrap(),
+        request.approved,
+    )?;
     let key = state.vault.lock().unwrap().read()?;
     let preferences = Preferences::load(&settings_path(app)?)?;
     let model = ModelId::parse(&preferences.model_id)?;
+    let language = request
+        .target_language
+        .unwrap_or(preferences.target_language);
+    if matches!(request.mode, Mode::Translate) {
+        validate_language(&language)?;
+    }
     let provider = state.provider.clone()?;
     let cancel = gate.begin(ticket)?;
     drop(gate);
@@ -367,9 +418,9 @@ pub fn start_synthetic_analysis(
                 AnalysisInput {
                     key: &key,
                     model: &model,
-                    mode,
-                    language: &preferences.target_language,
-                    png: FIXTURE,
+                    mode: request.mode,
+                    language: &language,
+                    png: &png,
                 },
                 &cancel,
                 |text| {
@@ -395,7 +446,7 @@ pub fn start_synthetic_analysis(
 }
 
 #[tauri::command]
-pub fn cancel_synthetic_analysis(
+pub fn cancel_analysis(
     window: WebviewWindow,
     session_id: u32,
     request_id: u32,
@@ -415,6 +466,43 @@ pub fn cancel_synthetic_analysis(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::capture::Display;
+
+    #[test]
+    fn analysis_uses_the_reviewed_png_and_requires_approval_and_a_current_capture() {
+        let mut captures = Sessions::default();
+        let id = captures.begin().unwrap();
+        let display = Display {
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            scale: 1.0,
+        };
+        let frame = image::RgbaImage::from_pixel(10, 10, image::Rgba([1, 2, 3, 255]));
+        captures.start_selection(id, display, frame).unwrap();
+        let drag = serde_json::from_str(r#"{"start":{"x":1,"y":1},"end":{"x":8,"y":9}}"#).unwrap();
+        let crop = captures.process(id, drag).unwrap().encode().unwrap();
+        captures.finish(id, Ok(crop));
+
+        let request = || AnalysisImage::Capture {
+            capture_session_id: id,
+        };
+        let reviewed = &captures.reviewed(id).unwrap().png;
+        assert_eq!(
+            request().reviewed_png(&captures, true).unwrap().as_ref(),
+            reviewed
+        );
+        assert_eq!(
+            request().reviewed_png(&captures, false),
+            Err(AiError::ConsentRequired)
+        );
+        captures.begin().unwrap();
+        assert_eq!(
+            request().reviewed_png(&captures, true),
+            Err(AiError::StaleCapture)
+        );
+    }
 
     #[test]
     fn cancels_current_request_and_rejects_stale_session_and_reused_id() {

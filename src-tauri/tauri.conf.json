@@ -15,7 +15,7 @@
         "label": "assistant",
         "title": "ScreenLens",
         "width": 460,
-        "height": 380,
+        "height": 520,
         "minWidth": 360,
         "minHeight": 355,
         "visible": false,

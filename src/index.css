@@ -33,3 +33,51 @@ body {
   background: transparent;
   overflow: hidden;
 }
+
+.assistant-theme {
+  color-scheme: dark;
+}
+
+.assistant-theme body {
+  scrollbar-gutter: stable;
+}
+
+.model-response {
+  overflow-wrap: anywhere;
+}
+
+.model-response > * + * {
+  margin-top: 0.65rem;
+}
+
+.model-response :is(h1, h2, h3, h4, h5, h6) {
+  @apply font-semibold;
+}
+
+.model-response :is(h1, h2) {
+  @apply text-base;
+}
+
+.model-response ul {
+  @apply list-disc pl-5;
+}
+
+.model-response ol {
+  @apply list-decimal pl-5;
+}
+
+.model-response blockquote {
+  @apply border-l-2 border-border pl-3 text-muted-foreground;
+}
+
+.model-response code {
+  @apply rounded bg-muted px-1 font-mono;
+}
+
+.model-response pre {
+  @apply overflow-x-auto rounded bg-muted p-2;
+}
+
+.model-response pre code {
+  padding: 0;
+}

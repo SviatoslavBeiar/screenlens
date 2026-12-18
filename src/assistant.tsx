@@ -11,6 +11,7 @@ export function Assistant() {
   const [failed, setFailed] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [analyzing, setAnalyzing] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -43,20 +44,19 @@ export function Assistant() {
   }
 
   return (
-    <main className="mx-auto grid max-w-lg gap-5 p-6">
+    <main className="mx-auto grid max-w-xl gap-3 p-3 min-[410px]:p-4">
       {settings ? <GeminiSettings close={() => setSettings(false)} /> : <>
       <header className="flex items-center gap-3">
         <div className="grid size-10 place-items-center rounded-lg bg-primary text-primary-foreground">
           <Aperture aria-hidden="true" size={22} />
         </div>
-        <Button type="button" variant="outline" className="ml-auto" onClick={() => setSettings(true)}>Settings</Button>
-        <div>
+        <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight">ScreenLens</h1>
-          <p className="text-sm text-muted-foreground">Select and preview a screen region.</p>
         </div>
+        <Button type="button" variant="outline" className="ml-auto" disabled={analyzing} onClick={() => setSettings(true)}>Settings</Button>
       </header>
 
-      <CapturePreview />
+      <CapturePreview onRunningChange={setAnalyzing} />
       <section className="rounded-lg border border-border bg-card p-4" aria-labelledby="shortcut-heading">
         <h2 id="shortcut-heading" className="flex items-center gap-2 text-sm font-semibold">
           <Keyboard aria-hidden="true" size={16} /> Global shortcut

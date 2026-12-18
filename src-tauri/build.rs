@@ -5,6 +5,7 @@ fn main() {
         "assistant_state",
         "read_crop_preview",
         "discard_capture",
+        "capture_again",
         "selection_context",
         "submit_selection",
         "cancel_selection",
@@ -13,8 +14,8 @@ fn main() {
         "enter_gemini_key",
         "remove_gemini_key",
         "test_gemini_connection",
-        "start_synthetic_analysis",
-        "cancel_synthetic_analysis",
+        "start_analysis",
+        "cancel_analysis",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("build ScreenLens Tauri permissions");

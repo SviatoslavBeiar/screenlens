@@ -1,8 +1,10 @@
 # ScreenLens
 
-ScreenLens is a planned desktop assistant for asking AI about a visible part of your screen. The Windows proof of concept will let you press a global shortcut, drag a region over the active application, review the crop, and choose **Explain**, **Translate**, or **Fix Code**. A floating window will stream the answer and let you cancel the request.
+ScreenLens is a Windows desktop proof of concept for asking AI about a visible part of your screen. Press the global shortcut, drag a region over the active application, and review the crop and its pixel dimensions. Choose **Explain**, **Translate** with a target language, or **Fix Code**, then select **Send to Gemini**. The floating assistant streams the response and lets you cancel or copy it.
 
 ## Project status
+
+Phase 04 is approved for the Windows PoC. The user verified capture and preview, Explain on retry, Translate, Fix Code, streaming and Markdown, copy, live cancellation, capture again, discard, tray lifecycle, and Quit. The earlier Explain failure did not recur and its cause remains unverified. Windows automated checks passed with 8 frontend and 19 Rust tests. See the [Phase 04 verification record](PLANS.md#phase-04--floating-ai-assistant).
 
 Phase 03 is approved for the Windows PoC. `gemini-3.5-flash-lite` passed live connection and synthetic Explain checks. Windows verification covered clean exit, credential persistence, replacement, invalid credential handling, removal, restoration, and connection after restoration. Live cancellation remains unverified because generation finished before Cancel took effect. See the [Phase 03 verification record](PLANS.md#phase-03--gemini-api-integration).
 
@@ -31,4 +33,4 @@ If Rust was installed without modifying PATH, prepend `$env:USERPROFILE\.cargo\b
 
 ## Privacy and Gemini access
 
-ScreenLens keeps desktop captures in memory. The Phase 03 test sends only its bundled synthetic image when you choose **Send synthetic image to Gemini**. Open tray **Settings**, enter your key directly in the native dialog, and save a Gemini model ID available to your project. **Test connection** checks model access without sending an image. The key stays in Windows Credential Manager. An `.env` file is unnecessary. [Gemini API key guide](https://aistudio.google.com/docs/api-key), [Gemini API terms](https://aistudio.google.com/docs/terms)
+ScreenLens keeps desktop captures in memory. **Send to Gemini** shares the exact reviewed crop with Google Gemini. For developer verification, **Send synthetic image to Gemini** in Settings shares the bundled sample. Open tray **Settings**, enter your key directly in the native dialog, and save a Gemini model ID available to your project. **Test connection** checks model access without sending an image. The key stays in Windows Credential Manager. [Gemini API key guide](https://aistudio.google.com/docs/api-key), [Gemini API terms](https://aistudio.google.com/docs/terms)
