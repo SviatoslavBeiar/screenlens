@@ -4,66 +4,20 @@ mod ai;
 mod capture;
 mod capture_lifecycle;
 mod credentials;
+mod desktop;
 mod gemini_settings;
 
 use capture_lifecycle::{begin_capture, CaptureState, OVERLAY};
-use serde::Serialize;
+use desktop::{retry_shortcut, ActiveShortcut};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 const ASSISTANT: &str = "assistant";
 const TRAY: &str = "screenlens";
-const SHORTCUT_LABEL: &str = "Ctrl+Alt+Shift+S";
-
-fn capture_shortcut() -> Shortcut {
-    Shortcut::new(
-        Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
-        Code::KeyS,
-    )
-}
-
-#[derive(Serialize)]
-struct ShortcutStatus {
-    shortcut: &'static str,
-    registered: bool,
-}
-
-#[tauri::command]
-fn assistant_status(app: AppHandle) -> ShortcutStatus {
-    ShortcutStatus {
-        shortcut: SHORTCUT_LABEL,
-        registered: app.global_shortcut().is_registered(capture_shortcut()),
-    }
-}
-
-#[tauri::command]
-fn retry_shortcut(app: AppHandle) -> ShortcutStatus {
-    let shortcut = capture_shortcut();
-    let global_shortcut = app.global_shortcut();
-    if !global_shortcut.is_registered(shortcut) {
-        if let Err(error) = global_shortcut.register(shortcut) {
-            eprintln!("ScreenLens global shortcut unavailable: {error}");
-        }
-    }
-
-    let status = assistant_status(app.clone());
-    if let Some(tray) = app.tray_by_id(TRAY) {
-        let tooltip = if status.registered {
-            "ScreenLens (Ctrl+Alt+Shift+S)"
-        } else {
-            "ScreenLens (shortcut unavailable, see Settings)"
-        };
-        if let Err(error) = tray.set_tooltip(Some(tooltip)) {
-            eprintln!("ScreenLens tray tooltip unavailable: {error}");
-        }
-    }
-    status
-}
-
 fn show_assistant(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(ASSISTANT) {
         if let Err(error) = window
@@ -76,23 +30,39 @@ fn show_assistant(app: &AppHandle) {
     }
 }
 
+fn hide_assistant(app: &AppHandle) {
+    desktop::remember_size(app);
+    gemini_settings::dismiss(app);
+    capture_lifecycle::close_assistant(app);
+    if let Some(window) = app.get_webview_window(ASSISTANT) {
+        let _ = window.hide();
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(CaptureState::default())
         .manage(gemini_settings::GeminiSettings::new())
+        .manage(ActiveShortcut::default())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    if *shortcut == capture_shortcut() && event.state() == ShortcutState::Pressed {
+                    if app.state::<ActiveShortcut>().matches(shortcut)
+                        && event.state() == ShortcutState::Pressed
+                    {
                         begin_capture(app);
                     }
                 })
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
-            assistant_status,
-            retry_shortcut,
+            desktop::assistant_status,
+            desktop::retry_shortcut,
+            desktop::set_capture_shortcut,
+            desktop::set_pin,
+            desktop::save_analysis_choices,
+            desktop::dismiss_assistant,
             capture_lifecycle::assistant_state,
             capture_lifecycle::read_crop_preview,
             capture_lifecycle::discard_capture,
@@ -136,7 +106,9 @@ fn main() {
                         );
                     }
                     "quit" => {
+                        desktop::remember_size(app);
                         gemini_settings::dismiss(app);
+                        capture_lifecycle::close_assistant(app);
                         if let Err(error) = app.global_shortcut().unregister_all() {
                             eprintln!("Could not release the ScreenLens shortcut: {error}");
                         }
@@ -146,6 +118,7 @@ fn main() {
                 })
                 .build(app)?;
 
+            desktop::initialize(app.handle());
             if !retry_shortcut(app.handle().clone()).registered {
                 show_assistant(app.handle());
             }
@@ -155,11 +128,7 @@ fn main() {
             if window.label() == ASSISTANT {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
-                    gemini_settings::dismiss(window.app_handle());
-                    capture_lifecycle::close_assistant(window.app_handle());
-                    if let Err(error) = window.hide() {
-                        eprintln!("Could not hide ScreenLens: {error}");
-                    }
+                    hide_assistant(window.app_handle());
                 }
             } else if window.label() == OVERLAY {
                 match event {
@@ -178,17 +147,4 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("run ScreenLens");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{capture_shortcut, Shortcut, SHORTCUT_LABEL};
-
-    #[test]
-    fn displayed_shortcut_matches_registration() {
-        assert_eq!(
-            SHORTCUT_LABEL.parse::<Shortcut>().unwrap(),
-            capture_shortcut()
-        );
-    }
 }

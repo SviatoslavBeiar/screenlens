@@ -4,8 +4,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { CapturePreview } from "@/capture-preview"
 import { discardCapture, onCaptureChanged, readCapture, readPreview } from "@/capture-ipc"
 import { cancelAnalysis, readGeminiSettings, startAnalysis, type AnalysisEvent, type Ticket } from "@/gemini-ipc"
+import { saveAnalysisChoices } from "@/assistant-ipc"
 
 vi.mock("@tauri-apps/plugin-clipboard-manager")
+vi.mock("@/assistant-ipc")
 vi.mock("@/capture-ipc", async (original) => ({
   ...await original<typeof import("@/capture-ipc")>(),
   captureAgain: vi.fn(),
@@ -50,6 +52,7 @@ beforeEach(() => {
   vi.mocked(readGeminiSettings).mockResolvedValue(view)
   vi.mocked(cancelAnalysis).mockResolvedValue()
   vi.mocked(writeText).mockResolvedValue()
+  vi.mocked(saveAnalysisChoices).mockResolvedValue()
 })
 
 afterEach(() => {
@@ -82,9 +85,9 @@ test("reviews the matching crop and sends the selected language only after conse
   expect(createObjectURL.mock.calls[0][0]).toBeInstanceOf(Blob)
   expect(screen.getByText("60 × 45 px")).toBeTruthy()
   expect(screen.getByText("model-test")).toBeTruthy()
-  const mode = screen.getByLabelText<HTMLSelectElement>("Analysis mode")
-  expect(Array.from(mode.options, (option) => option.text)).toEqual(["Explain", "Translate", "Fix Code"])
-  fireEvent.change(mode, { target: { value: "translate" } })
+  expect(screen.getByRole("button", { name: "Explain" }).getAttribute("aria-pressed")).toBe("true")
+  fireEvent.click(screen.getByRole("button", { name: "Translate" }))
+  expect(screen.getByRole("button", { name: "Translate" }).getAttribute("aria-pressed")).toBe("true")
   fireEvent.change(screen.getByLabelText(/Target language/), { target: { value: "pl" } })
   expect(startAnalysis).not.toHaveBeenCalled()
   act(() => {
@@ -107,12 +110,14 @@ test("reviews the matching crop and sends the selected language only after conse
   fireEvent.click(screen.getByRole("button", { name: "Copy response" }))
   expect(await screen.findByText("Response copied.")).toBeTruthy()
   expect(writeText).toHaveBeenCalledWith("**First** answer.")
+  fireEvent.keyDown(screen.getByLabelText("Conversation"), { key: "Enter" })
+  expect(startAnalysis).toHaveBeenCalledTimes(1)
 })
 
 test("keeps interrupted and cancelled text incomplete and allows a fresh request", async () => {
   const streams = installStream()
   const send = await openCapture()
-  fireEvent.click(send)
+  fireEvent.keyDown(document.body, { key: "Enter" })
   await waitFor(() => expect(streams).toHaveLength(1))
   act(() => {
     streams[0].receive({ ...ticket, kind: "delta", text: "First partial" })
@@ -123,7 +128,7 @@ test("keeps interrupted and cancelled text incomplete and allows a fresh request
   expect(screen.getByText("First partial")).toBeTruthy()
 
   vi.mocked(readGeminiSettings).mockResolvedValue({ ...view, nextRequestId: 10 })
-  fireEvent.change(screen.getByLabelText("Analysis mode"), { target: { value: "fix_code" } })
+  fireEvent.click(screen.getByRole("button", { name: "Fix Code" }))
   fireEvent.click(send)
   await waitFor(() => expect(streams).toHaveLength(2))
   const { active, receive } = streams[1]
@@ -134,7 +139,8 @@ test("keeps interrupted and cancelled text incomplete and allows a fresh request
   })
   expect(screen.queryByText("First partial")).toBeNull()
   expect(screen.queryByText("late text")).toBeNull()
-  fireEvent.click(screen.getByRole("button", { name: "Cancel response" }))
+  expect(screen.getByRole("button", { name: "Cancel response" })).toBeTruthy()
+  fireEvent.keyDown(document.body, { key: "Escape" })
   expect(cancelAnalysis).toHaveBeenCalledWith(active)
   expect(screen.getByText("Cancelling…")).toBeTruthy()
   act(() => receive({ ...active, kind: "cancelled" }))
@@ -172,4 +178,39 @@ test("replacing a view cancels its request, drops its URL and ignores late event
   expect(screen.getByAltText("Selected screen region").getAttribute("src")).toBe("blob:replacement")
   act(() => streams[0].receive({ ...ticket, kind: "delta", text: "Previous capture response" }))
   expect(screen.queryByLabelText("Gemini response")).toBeNull()
+})
+
+test("Ask and follow-up require explicit actions, preserve completed turns, and clear on recapture", async () => {
+  const streams = installStream()
+  const send = await openCapture()
+  fireEvent.click(screen.getByRole("button", { name: "Expand preview" }))
+  expect(screen.getByRole("button", { name: "Collapse preview" }).getAttribute("aria-expanded")).toBe("true")
+  fireEvent.click(screen.getByRole("button", { name: "Collapse preview" }))
+  fireEvent.keyDown(document.body, { key: "4" })
+  const question = screen.getByLabelText("Question (Ctrl+Enter to send)")
+  expect(send.disabled).toBe(true)
+  fireEvent.change(question, { target: { value: "Explain the algorithm\nwith an example" } })
+  fireEvent.keyDown(question, { key: "1" })
+  fireEvent.keyDown(question, { key: "Enter" })
+  expect(screen.getByRole("button", { name: "Ask" }).getAttribute("aria-pressed")).toBe("true")
+  expect(startAnalysis).not.toHaveBeenCalled()
+  fireEvent.keyDown(question, { key: "Enter", ctrlKey: true })
+  await waitFor(() => expect(streams).toHaveLength(1))
+  expect(startAnalysis).toHaveBeenLastCalledWith(ticket, { kind: "capture", captureSessionId: 4 }, "ask", undefined, expect.any(Function), { question: "Explain the algorithm\nwith an example" })
+  act(() => {
+    streams[0].receive({ ...ticket, kind: "delta", text: "First answer" })
+    streams[0].receive({ ...ticket, kind: "done" })
+  })
+  const follow = screen.getByLabelText(/Follow-up question/)
+  fireEvent.change(follow, { target: { value: "What is its complexity?" } })
+  expect(startAnalysis).toHaveBeenCalledTimes(1)
+  vi.mocked(readGeminiSettings).mockResolvedValue({ ...view, nextRequestId: 10 })
+  fireEvent.click(screen.getByRole("button", { name: "Send follow-up to Gemini" }))
+  await waitFor(() => expect(streams).toHaveLength(2))
+  expect(startAnalysis).toHaveBeenLastCalledWith(streams[1].active, { kind: "capture", captureSessionId: 4 }, "ask", undefined, expect.any(Function), { question: "What is its complexity?", followUp: true })
+  expect(screen.getByText("First answer")).toBeTruthy()
+  vi.mocked(readCapture).mockResolvedValue({ preview: { ...preview, sessionId: 5 }, error: null })
+  await act(async () => refreshCapture())
+  expect(screen.queryByText("First answer")).toBeNull()
+  expect(screen.queryByLabelText(/Follow-up question/)).toBeNull()
 })

@@ -7,10 +7,12 @@ vi.mock("@/assistant-ipc")
 vi.mock("@/gemini-ipc", () => ({
   onOpenGeminiSettings: async () => () => {},
   onDismissGeminiSettings: async () => () => {},
+  readGeminiSettings: async () => ({ preferences: {} }),
 }))
 vi.mock("@/capture-ipc", () => ({
   readCapture: async () => ({ preview: null, error: null }),
   onCaptureChanged: async () => () => {},
+  captureAgain: async () => {},
 }))
 afterEach(() => {
   cleanup()

@@ -1,8 +1,10 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 
-export type Mode = "explain" | "translate" | "fix_code"
-export type GeminiPreferences = { modelId: string; targetLanguage: string }
+export type Mode = "explain" | "translate" | "fix_code" | "ask"
+export type DesktopPreferences = { shortcut: string; pinned: boolean; lastMode: Mode; windowSize: { width: number; height: number } }
+export type GeminiPreferences = { modelId: string; targetLanguage: string; desktop?: DesktopPreferences }
+export type AnalysisOptions = { question?: string; followUp?: boolean }
 export type GeminiView = {
   preferences: GeminiPreferences
   settingsError: string | null
@@ -33,10 +35,11 @@ export function startAnalysis(
   mode: Mode,
   targetLanguage: string | undefined,
   receive: (event: AnalysisEvent) => void,
+  options?: AnalysisOptions,
 ) {
   const channel = new Channel<AnalysisEvent>()
   channel.onmessage = receive
-  return invoke<void>("start_analysis", { request: { ...ticket, image, mode, targetLanguage, approved: true }, channel })
+  return invoke<void>("start_analysis", { request: { ...ticket, image, mode, targetLanguage, ...options, approved: true }, channel })
 }
 
 export function geminiError(error: unknown) {
@@ -49,6 +52,9 @@ export function geminiError(error: unknown) {
     case "settings_unavailable": return "Gemini preferences could not be read or saved. Check access to the ScreenLens settings folder."
     case "invalid_model": return "Choose an available Gemini model ID with image input and text output."
     case "invalid_language": return "Enter a language tag such as en, pl, or pt-BR."
+    case "invalid_question": return "Enter a question of 1–2,000 UTF-8 bytes."
+    case "conversation_limit": return "This conversation reached its context limit. Start a new analysis on the same crop."
+    case "no_conversation": return "Complete an analysis before sending a follow-up."
     case "rate_limited": return "Gemini reported a quota or rate limit. Check your project limits before retrying."
     case "network": return "Could not reach Gemini. Check your internet connection and try again."
     case "timeout": return "Gemini did not respond in time. Try again when ready."

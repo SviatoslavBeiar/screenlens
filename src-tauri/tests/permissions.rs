@@ -14,6 +14,10 @@ fn assistant_and_overlay_have_separate_local_permissions() {
         json!([
             "allow-assistant-status",
             "allow-retry-shortcut",
+            "allow-set-capture-shortcut",
+            "allow-set-pin",
+            "allow-save-analysis-choices",
+            "allow-dismiss-assistant",
             "allow-assistant-state",
             "allow-read-crop-preview",
             "allow-discard-capture",

@@ -145,18 +145,39 @@ fn show_review(app: &AppHandle) {
     show_assistant(app);
 }
 
-fn position_review(app: &AppHandle, display: Display) {
+fn position_review(app: &AppHandle, display: Display, region: crate::desktop::Rect) {
     let Some(window) = app.get_webview_window(ASSISTANT) else {
         return;
     };
     if let Ok(Some(monitor)) = app.monitor_from_point(f64::from(display.x), f64::from(display.y)) {
-        if let Ok(size) = window.outer_size() {
+        if let (Ok(outer), Ok(inner), Ok(scale)) = (
+            window.outer_size(),
+            window.inner_size(),
+            window.scale_factor(),
+        ) {
             let work = monitor.work_area();
-            let x = i64::from(work.position.x)
-                + i64::from(work.size.width.saturating_sub(size.width) / 2);
-            let y = i64::from(work.position.y)
-                + i64::from(work.size.height.saturating_sub(size.height) / 2);
-            let _ = window.set_position(PhysicalPosition::new(x as i32, y as i32));
+            let ratio = display.scale / scale;
+            let physical = |value: u32| (f64::from(value) * ratio).round() as u32;
+            let chrome_width = physical(outer.width.saturating_sub(inner.width));
+            let chrome_height = physical(outer.height.saturating_sub(inner.height));
+            let width = physical(inner.width).min(work.size.width.saturating_sub(chrome_width));
+            let height = physical(inner.height).min(work.size.height.saturating_sub(chrome_height));
+            let (x, y) = crate::desktop::adjacent_position(
+                crate::desktop::Rect {
+                    x: i64::from(work.position.x),
+                    y: i64::from(work.position.y),
+                    width: i64::from(work.size.width),
+                    height: i64::from(work.size.height),
+                },
+                region,
+                i64::from(width + chrome_width),
+                i64::from(height + chrome_height),
+                (8.0 * display.scale).round() as i64,
+            );
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+            if width > 0 && height > 0 && (width != inner.width || height != inner.height) {
+                let _ = window.set_size(PhysicalSize::new(width, height));
+            }
         }
     }
 }
@@ -254,6 +275,7 @@ pub fn submit_selection(
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let preview = job.encode();
+        let region = preview.as_ref().ok().map(|preview| preview.screen_region);
         let ui_app = app.clone();
         let _ = app.run_on_main_thread(move || {
             ui_app
@@ -261,7 +283,9 @@ pub fn submit_selection(
                 .lock()
                 .unwrap()
                 .finish(session_id, preview);
-            position_review(&ui_app, display);
+            if let Some(region) = region {
+                position_review(&ui_app, display, region);
+            }
             show_review(&ui_app);
         });
     });

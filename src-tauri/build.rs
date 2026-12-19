@@ -2,6 +2,10 @@ fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "assistant_status",
         "retry_shortcut",
+        "set_capture_shortcut",
+        "set_pin",
+        "save_analysis_choices",
+        "dismiss_assistant",
         "assistant_state",
         "read_crop_preview",
         "discard_capture",

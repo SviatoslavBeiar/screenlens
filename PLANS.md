@@ -43,7 +43,7 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 | Host | Windows x64, build `26300.10251` as reported by the OS registry. Desktop behavior remains to be verified on the planned Windows 10 and 11 test configurations. |
 | Available | Git `2.46.0.windows.1`, Node `26.13.1`, npm `11.20.0` via `npm.cmd`, and WebView2 Runtime `159.0.4402.55` registered. |
 | Missing for Phase 01 | `rustup`, `rustc`, and `cargo` were absent from PATH and the default Cargo bin directory. Visual Studio installations exist, but `vswhere` did not find the x64 MSVC component and the registered Windows SDK root lacked SDK libraries. Install or repair the Desktop development with C++ workload with x64 MSVC and a Windows SDK, then set stable `x86_64-pc-windows-msvc` and enable `rustfmt` and `clippy`. |
-| Later dependencies | Phase 03 live verification requires a user-provided Gemini API authorization key and a suitable configured model. Phase 05 needs an interactive mixed-DPI dual-display setup and access to Windows 10 and 11 test sessions. macOS hardware is deferred to its own milestone. |
+| Later dependencies | Phase 03 live verification requires a user-provided Gemini API authorization key and a suitable configured model. Phase 06 needs an interactive mixed-DPI dual-display setup and access to Windows 10 and 11 test sessions. macOS hardware is deferred to Phase 11. |
 
 ## Phase 01 — Project Foundation
 
@@ -99,13 +99,31 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 
 **Manual verification** — The user verified capture and preview, Explain on retry, Translate, Fix Code, incremental streaming and Markdown rendering, copy, live cancellation, capture again, discard, tray lifecycle, and Quit on Windows. The earlier Explain failure did not recur and its cause remains unverified. Multi-monitor and mixed-DPI verification remain open. The Phase 04 cancellation pass applies to the floating assistant. The Phase 03 synthetic cancellation result remains as recorded above.
 
-## Phase 05 — Proof of Concept Verification
+## Phase 05 — Usability & UX Improvements
 
-**Status** — Pending. **Depends on** — Phases 01–04 and interactive Windows test setups.
+**Status** — User-approved for the Windows PoC. **Depends on** — Phase 04.
+
+- [x] Implement a compact resizable and draggable native assistant positioned beside the selection and clamped to the monitor work area. Persist size and pin.
+- [x] Add expandable capture review, mode buttons, Ask and follow-ups, response scrolling and code copying. Bound questions, conversation and requests in Rust. Keep conversation in memory and require explicit consent for every request.
+- [x] Implement Rust-owned configurable shortcuts with conflict recovery, reset and restart persistence. Persist mode and translation language. Add local numeric mode selection, Enter/Ctrl+Enter, Escape and accessible controls.
+- [x] Accept usability and neon capture changes after common offline checks and user Windows approval. Preserve unresolved display-matrix and earlier failure evidence.
+
+**Verification** — Common checks, plus user desktop verification with `npm.cmd run tauri dev` and synthetic screen content.
+
+**Automated evidence** — All common checks passed, including a clean npm install, 12 Vitest tests, 22 Rust tests (21 unit and one capability integration), typecheck, Vite build, rustfmt, Clippy and whitespace checks. A frontend test timed out during concurrent compilation and passed on sequential reruns. New tests exercise signed work-area placement, shortcut rollback, preference compatibility, question and context bounds, conversation roles, keyboard isolation, code copying, capture-session cleanup, overlay dimensions, drag endpoints and Escape cancellation. No dependencies or lockfile changes were needed. All provider tests used offline fixtures.
+
+**Manual evidence** — The user confirmed that the Phase 05 usability improvements and neon capture overlay were manually tested and approved on Windows. The report did not itemize individual cases or display configurations. Mixed DPI and multi-monitor verification remain open, as do the earlier Explain failure cause and Phase 04's dedicated keyboard-navigation check.
+
+The final overlay styling regression passed typecheck, 12 Vitest tests, Vite build, all four targeted Rust capture tests and Git whitespace checks.
+
+## Phase 06 — Proof of Concept Verification
+
+**Status** — Pending. **Depends on** — Phases 01–05 and interactive Windows test setups.
 
 - [ ] Run the common checks and build a local executable. Confirm CI on Windows x64 and record the actual runner and local OS builds. Run the executable outside the dev server.
 - [ ] Verify shortcut from a browser, editor, and PDF viewer, tray recovery and quit, overlay exclusion, 100% and mixed 125%/150% DPI, a secondary display left or above primary, and repeated sessions. Check cancel before and after sending, bad key, blocked capture, simulated quota and offline, and three-mode live streaming with synthetic content.
 - [ ] Verify no screenshot files or app logs with sensitive content appear, the key is held by the native vault, and only the intended crop and prompt go to Gemini after approval in the UI. Record checks per Windows version and mark unavailable setups unverified. Complete the milestone when the Windows matrix and PoC flow pass.
+- [ ] Include Ask, follow-up, preference restoration and configured shortcuts in the end-to-end verification.
 
 **Verification** — Common checks, `npm.cmd run tauri build -- --no-bundle`, and the documented manual matrix on Windows 10 and 11.
 
@@ -128,9 +146,9 @@ Phase 01 defines `typecheck` as a no-emit TypeScript check and `test` as a singl
 
 | Milestone | Scope and exit criterion |
 | --- | --- |
-| Production hardening | Validate OS support floors, capture reliability, secure defaults, accessibility, and recovery. Verify targeted failures and review provider terms for the intended audience. |
-| Local persistence | Introduce SQLite for opt-in history after defining migrations, retention, deletion, and screenshot policy. Verify data deletion and upgrade behavior. |
-| Expanded AI functionality | Evaluate OCR, more modes, and additional providers with the same consent and cancellation guarantees. Verify each supported provider separately. |
-| macOS verification | Verify capture permissions and denial, Retina and multiple displays, overlay behavior, global shortcut, and Keychain on real hardware. Record OS and architecture coverage. |
-| Packaging | Build and test Windows installer and signed binaries. Validate signing and notarization for a verified macOS target before including it. |
-| Release | Approve supported platform matrix, provider terms, privacy copy, release and rollback process, and any update mechanism before publication. |
+| Phase 07 — SQLite, History & Local Persistence | Introduce SQLite for opt-in history after defining migrations, retention, deletion and screenshot policy. Verify data deletion and upgrade behavior. |
+| Phase 08 — Advanced AI Features & Custom Prompts | Evaluate OCR and reusable prompts with explicit consent and cancellation. |
+| Phase 09 — Additional AI Providers | Verify each new provider separately against the provider and security contracts. |
+| Phase 10 — Production Hardening | Validate OS support floors, capture reliability, secure defaults, accessibility and recovery. Verify targeted failures and review provider terms for the intended audience. |
+| Phase 11 — macOS Compatibility | Verify capture permissions and denial, Retina and multiple displays, overlay behavior, global shortcut and Keychain on real hardware. Record OS and architecture coverage. |
+| Phase 12 — Packaging & Release | Build and test installers and signed binaries. Validate signing and notarization for verified macOS targets. Approve supported platform matrix, provider terms, privacy copy, release and rollback process, and any update mechanism before publication. |

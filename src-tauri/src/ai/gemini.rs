@@ -9,7 +9,7 @@ use reqwest::{
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use super::{prompt, sse::Decoder, validate_language, AiError, Mode};
+use super::{sse::Decoder, validate_context, AiError, Turn};
 
 const ORIGIN: &str = "https://generativelanguage.googleapis.com";
 pub const MAX_PNG: usize = 8 * 1024 * 1024;
@@ -120,7 +120,11 @@ impl GeminiProvider {
         cancel: &CancellationToken,
         mut deliver: impl FnMut(&str) -> Result<(), AiError>,
     ) -> Result<(), AiError> {
-        let body = request_body(input.mode, input.language, input.png)?;
+        let body = request_body(input.question, input.history, input.png)?;
+        let body = serde_json::to_vec(&body).map_err(|_| AiError::InvalidQuestion)?;
+        if body.len() > 14 * 1024 * 1024 {
+            return Err(AiError::ConversationLimit);
+        }
         let response = self
             .client
             .post(format!(
@@ -130,7 +134,8 @@ impl GeminiProvider {
             ))
             .header(API_KEY_HEADER, key_header(input.key)?)
             .header("accept", "text/event-stream")
-            .json(&body)
+            .header(CONTENT_TYPE, "application/json")
+            .body(body)
             .send()
             .await
             .map_err(network_error)?;
@@ -174,8 +179,8 @@ impl GeminiProvider {
 pub struct AnalysisInput<'a> {
     pub key: &'a str,
     pub model: &'a ModelId,
-    pub mode: Mode,
-    pub language: &'a str,
+    pub question: &'a str,
+    pub history: &'a [Turn],
     pub png: &'a [u8],
 }
 
@@ -189,12 +194,14 @@ fn key_header(key: &str) -> Result<HeaderValue, AiError> {
 #[serde(rename_all = "camelCase")]
 struct GenerateRequest {
     system_instruction: Content,
-    contents: [Content; 1],
+    contents: Vec<Content>,
     generation_config: GenerationConfig,
 }
 
 #[derive(Serialize)]
 struct Content {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role: Option<&'static str>,
     parts: Vec<RequestPart>,
 }
 
@@ -224,32 +231,43 @@ struct GenerationConfig {
     response_mime_type: &'static str,
 }
 
-fn request_body(mode: Mode, language: &str, png: &[u8]) -> Result<GenerateRequest, AiError> {
+fn request_body(question: &str, history: &[Turn], png: &[u8]) -> Result<GenerateRequest, AiError> {
     if png.len() <= PNG_SIGNATURE.len() || png.len() > MAX_PNG || !png.starts_with(PNG_SIGNATURE) {
         return Err(AiError::InvalidImage);
     }
-    if matches!(mode, Mode::Translate) {
-        validate_language(language)?;
+    validate_context(history)?;
+    let text_part = |text: &str| RequestPart::Text {
+        text: text.to_owned(),
+    };
+    let mut contents = Vec::new();
+    for turn in history {
+        contents.push(Content {
+            role: Some("user"),
+            parts: vec![text_part(&turn.question)],
+        });
+        contents.push(Content {
+            role: Some("model"),
+            parts: vec![text_part(&turn.answer)],
+        });
     }
+    contents.push(Content {
+        role: Some("user"),
+        parts: vec![text_part(question)],
+    });
+    contents[0].parts.push(RequestPart::Image {
+        inline_data: InlineData {
+            mime_type: "image/png",
+            data: STANDARD.encode(png),
+        },
+    });
     Ok(GenerateRequest {
         system_instruction: Content {
+            role: None,
             parts: vec![RequestPart::Text {
                 text: SYSTEM_INSTRUCTION.into(),
             }],
         },
-        contents: [Content {
-            parts: vec![
-                RequestPart::Text {
-                    text: prompt(mode, language),
-                },
-                RequestPart::Image {
-                    inline_data: InlineData {
-                        mime_type: "image/png",
-                        data: STANDARD.encode(png),
-                    },
-                },
-            ],
-        }],
+        contents,
         generation_config: GenerationConfig {
             max_output_tokens: 2048,
             response_mime_type: "text/plain",
@@ -449,6 +467,38 @@ mod tests {
         "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"żółć\"}]}}]}\r\n\r\n";
     const STOP: &str = "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n";
 
+    #[test]
+    fn follow_up_contains_ordered_roles_and_one_exact_image() {
+        let history = [Turn {
+            question: "What is shown?".into(),
+            answer: "An algorithm.".into(),
+        }];
+        let body =
+            serde_json::to_value(request_body("What complexity?", &history, PNG).unwrap()).unwrap();
+        let contents = body["contents"].as_array().unwrap();
+        assert_eq!(contents.len(), 3);
+        assert_eq!(contents[0]["role"], "user");
+        assert_eq!(
+            STANDARD
+                .decode(
+                    contents[0]["parts"][1]["inlineData"]["data"]
+                        .as_str()
+                        .unwrap()
+                )
+                .unwrap(),
+            PNG
+        );
+        assert_eq!(contents[1]["role"], "model");
+        assert_eq!(contents[1]["parts"][0]["text"], "An algorithm.");
+        assert_eq!(contents[2]["parts"][0]["text"], "What complexity?");
+        assert_eq!(contents[2]["parts"].as_array().unwrap().len(), 1);
+        let too_many = vec![history[0].clone(); crate::ai::MAX_TURNS];
+        assert!(matches!(
+            request_body("Again", &too_many, PNG),
+            Err(AiError::ConversationLimit)
+        ));
+    }
+
     fn serve(
         fixture: impl FnOnce(std::net::TcpStream) + Send + 'static,
     ) -> (String, thread::JoinHandle<String>) {
@@ -514,8 +564,8 @@ mod tests {
                 AnalysisInput {
                     key: KEY,
                     model: &ModelId::parse("model-test").unwrap(),
-                    mode: Mode::Explain,
-                    language: "en",
+                    question: "Explain the visible contents of the image.",
+                    history: &[],
                     png: PNG,
                 },
                 cancel,
@@ -542,8 +592,8 @@ mod tests {
         ] {
             assert_eq!(ModelId::parse(value), Err(AiError::InvalidModel));
         }
-        let request =
-            serde_json::to_value(request_body(Mode::Translate, "pt-BR", PNG).unwrap()).unwrap();
+        let question = crate::ai::prompt(crate::ai::Mode::Translate, "pt-BR", None).unwrap();
+        let request = serde_json::to_value(request_body(&question, &[], PNG).unwrap()).unwrap();
         let data = &request["contents"][0]["parts"][1]["inlineData"];
         assert_eq!(data["mimeType"], "image/png");
         assert_eq!(
@@ -557,15 +607,15 @@ mod tests {
         let mut oversized = PNG_SIGNATURE.to_vec();
         oversized.resize(MAX_PNG + 1, 0);
         assert!(matches!(
-            request_body(Mode::Explain, "en", &oversized),
+            request_body("Explain", &[], &oversized),
             Err(AiError::InvalidImage)
         ));
         assert!(matches!(
-            request_body(Mode::Translate, "en\nwarn", PNG),
+            crate::ai::validate_language("en\nwarn"),
             Err(AiError::InvalidLanguage)
         ));
         assert!(matches!(
-            request_body(Mode::Explain, "en", b"not PNG"),
+            request_body("Explain", &[], b"not PNG"),
             Err(AiError::InvalidImage)
         ));
     }

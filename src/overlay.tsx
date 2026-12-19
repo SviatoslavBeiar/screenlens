@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react"
+import { Aperture } from "lucide-react"
 import { cancelSelection, captureErrorMessage, readSelection, submitSelection, type DragEndpoints, type Point } from "@/capture-ipc"
 import { useCaptureState } from "@/use-capture-state"
 
@@ -77,10 +78,20 @@ export function Overlay() {
   return (
     <main className="fixed inset-0 touch-none cursor-crosshair overflow-hidden select-none"
       onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={release} onLostPointerCapture={release}>
-      {rect ? <div className="pointer-events-none absolute border border-sky-300 shadow-[0_0_0_9999px_#0007]" style={rect} />
-        : <div className="pointer-events-none absolute inset-0 bg-black/35" />}
-      <div role="status" className="pointer-events-none absolute left-1/2 top-5 -translate-x-1/2 rounded-md bg-slate-950/90 px-4 py-2 text-sm tabular-nums text-white shadow">
-        {message || (failed ? "Selection unavailable. Press Alt+F4 to close." : dimensions || "Drag to select · Esc to cancel")}
+      {rect ? (
+        <div className="pointer-events-none absolute capture-selection" style={rect} aria-hidden="true">
+          <span className="capture-corner capture-corner-tl" />
+          <span className="capture-corner capture-corner-tr" />
+          <span className="capture-corner capture-corner-bl" />
+          <span className="capture-corner capture-corner-br" />
+        </div>
+      ) : <div className="pointer-events-none absolute inset-0 capture-scrim" aria-hidden="true" />}
+      <div className="pointer-events-none capture-hud">
+        <span className="capture-brand"><Aperture aria-hidden="true" size={17} /> ScreenLens</span>
+        <span role="status" className={dimensions && !message && !failed ? "capture-dimensions" : "capture-message"}>
+          {message || (failed ? "Selection unavailable. Press Alt+F4 to close." : dimensions || "Drag to select · Esc to cancel")}
+        </span>
+        {dimensions && !message && !failed && <span className="capture-hint">Release to capture · Esc to cancel</span>}
       </div>
     </main>
   )

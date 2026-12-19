@@ -1,9 +1,10 @@
-import { Aperture, CircleAlert, Keyboard } from "lucide-react"
-import { useEffect, useState } from "react"
-import { readShortcutStatus, retryShortcut, type ShortcutStatus } from "@/assistant-ipc"
+import { Aperture, CircleAlert, Keyboard, Pin, PinOff, Settings } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
+import { dismissAssistant, readShortcutStatus, retryShortcut, setPin, type ShortcutStatus } from "@/assistant-ipc"
 import { Button } from "@/components/ui/button"
 import { CapturePreview } from "@/capture-preview"
-import { onDismissGeminiSettings, onOpenGeminiSettings } from "@/gemini-ipc"
+import { onDismissGeminiSettings, onOpenGeminiSettings, readGeminiSettings, geminiError } from "@/gemini-ipc"
+import { captureAgain } from "@/capture-ipc"
 import { GeminiSettings } from "@/gemini-settings"
 
 export function Assistant() {
@@ -12,6 +13,15 @@ export function Assistant() {
   const [retrying, setRetrying] = useState(false)
   const [settings, setSettings] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
+  const [hasCapture, setHasCapture] = useState(false)
+  const [pinned, setPinned] = useState(true)
+  const [pinPending, setPinPending] = useState(false)
+  const [actionError, setActionError] = useState("")
+
+  const captureChanged = useCallback((present: boolean) => {
+    setHasCapture(present)
+    if (present) setSettings(false)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -19,8 +29,12 @@ export function Assistant() {
       (result) => { if (active) setStatus(result) },
       () => { if (active) setFailed(true) },
     )
+    void readGeminiSettings().then(
+      (view) => { if (active) setPinned(view.preferences.desktop?.pinned ?? true) },
+      () => {},
+    )
     return () => { active = false }
-  }, [])
+  }, [settings])
 
   useEffect(() => {
     const open = onOpenGeminiSettings(() => setSettings(true))
@@ -31,6 +45,24 @@ export function Assistant() {
     }
   }, [])
 
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && !analyzing) {
+        event.preventDefault()
+        void dismissAssistant().catch((cause) => setActionError(geminiError(cause)))
+      }
+    }
+    window.addEventListener("keydown", keydown)
+    return () => window.removeEventListener("keydown", keydown)
+  }, [analyzing])
+
+  async function togglePin() {
+    setPinPending(true)
+    setActionError("")
+    try { await setPin(!pinned); setPinned(!pinned) }
+    catch (cause) { setActionError(geminiError(cause)) }
+    finally { setPinPending(false) }
+  }
   async function handleRetry() {
     setRetrying(true)
     setFailed(false)
@@ -44,19 +76,24 @@ export function Assistant() {
   }
 
   return (
-    <main className="mx-auto grid max-w-xl gap-3 p-3 min-[410px]:p-4">
-      {settings ? <GeminiSettings close={() => setSettings(false)} /> : <>
-      <header className="flex items-center gap-3">
-        <div className="grid size-10 place-items-center rounded-lg bg-primary text-primary-foreground">
-          <Aperture aria-hidden="true" size={22} />
+    <main className="flex h-dvh min-h-0 flex-col gap-2 overflow-y-auto p-2.5">
+      {settings ? <GeminiSettings close={() => setSettings(false)} /> : <header className="flex shrink-0 items-center gap-2">
+        <div className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
+          <Aperture aria-hidden="true" size={19} />
         </div>
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight">ScreenLens</h1>
+          <h1 className="text-base font-semibold tracking-tight">ScreenLens</h1>
         </div>
-        <Button type="button" variant="outline" className="ml-auto" disabled={analyzing} onClick={() => setSettings(true)}>Settings</Button>
-      </header>
-
-      <CapturePreview onRunningChange={setAnalyzing} />
+        <Button type="button" variant={pinned ? "default" : "outline"} className="ml-auto size-8 p-0" aria-label="Always on top" aria-pressed={pinned}
+          title={pinned ? "Unpin (disable always on top)" : "Pin (always on top)"} disabled={pinPending} onClick={() => void togglePin()}>
+          {pinned ? <Pin size={16} /> : <PinOff size={16} />}
+        </Button>
+        <Button type="button" variant="outline" className="size-8 p-0" aria-label="Settings" title="Settings" disabled={analyzing} onClick={() => setSettings(true)}><Settings size={16} /></Button>
+      </header>}
+      {actionError && <p role="alert" className="text-xs">{actionError}</p>}
+      <div className={settings ? "hidden" : "flex min-h-0 flex-1 flex-col gap-2"}>
+      <CapturePreview onRunningChange={setAnalyzing} visible={!settings} onCaptureChange={captureChanged} />
+      {(!hasCapture || failed || status?.registered === false) && <>
       <section className="rounded-lg border border-border bg-card p-4" aria-labelledby="shortcut-heading">
         <h2 id="shortcut-heading" className="flex items-center gap-2 text-sm font-semibold">
           <Keyboard aria-hidden="true" size={16} /> Global shortcut
@@ -77,8 +114,10 @@ export function Assistant() {
           </Button>
         )}
       </section>
-      <p className="text-xs text-muted-foreground">Close this window to return to the tray. To exit ScreenLens, choose Quit from the tray menu.</p>
+      {!hasCapture && <Button type="button" onClick={() => void captureAgain().catch((cause) => setActionError(geminiError(cause)))}>Capture region</Button>}
+      {!hasCapture && <p className="text-xs text-muted-foreground">Close to return to the tray. Choose Quit from the tray menu to exit.</p>}
       </>}
+      </div>
     </main>
   )
 }
