@@ -653,10 +653,12 @@ mod tests {
         assert_eq!(empty.target_language, "en");
         assert_eq!(empty.desktop.shortcut, crate::desktop::DEFAULT_SHORTCUT);
         assert!(empty.desktop.pinned);
+        assert!(!empty.desktop.privacy_mode);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, r#"{"modelId":"old","targetLanguage":"pl"}"#).unwrap();
         let old = Preferences::load(&path).unwrap();
         assert_eq!(old.desktop.last_mode, Mode::Explain);
+        assert!(!old.desktop.privacy_mode);
         assert_eq!(old.target_language, "pl");
         std::fs::write(
             &path,
@@ -687,6 +689,7 @@ mod tests {
             desktop: crate::desktop::DesktopPreferences {
                 shortcut: "Ctrl+Shift+K".into(),
                 pinned: false,
+                privacy_mode: true,
                 last_mode: Mode::Ask,
                 window_size: crate::desktop::WindowSize {
                     width: 500,
@@ -700,6 +703,7 @@ mod tests {
         assert_eq!(saved.model_id, "replacement");
         assert_eq!(saved.desktop.shortcut, "Ctrl+Shift+K");
         assert!(!saved.desktop.pinned);
+        assert!(saved.desktop.privacy_mode);
         assert_eq!(saved.desktop.last_mode, Mode::Ask);
         assert_eq!(saved.desktop.window_size.width, 500);
         std::fs::write(

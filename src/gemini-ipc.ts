@@ -2,7 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 
 export type Mode = "explain" | "translate" | "fix_code" | "ask"
-export type DesktopPreferences = { shortcut: string; pinned: boolean; lastMode: Mode; windowSize: { width: number; height: number } }
+export type DesktopPreferences = { shortcut: string; pinned: boolean; privacyMode: boolean; lastMode: Mode; windowSize: { width: number; height: number } }
 export type GeminiPreferences = { modelId: string; targetLanguage: string; desktop?: DesktopPreferences }
 export type AnalysisOptions = { question?: string; followUp?: boolean }
 export type GeminiView = {

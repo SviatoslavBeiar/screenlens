@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { AnalysisPanel, fieldClass } from "@/analysis-panel"
 import sampleImage from "@/assets/gemini-sample.png"
 import { Button } from "@/components/ui/button"
@@ -63,7 +63,7 @@ function ShortcutSettings({ disabled }: { disabled: boolean }) {
   </section>
 }
 
-export function GeminiSettings({ close }: { close: () => void }) {
+export function GeminiSettings({ close, privacySetting }: { close: () => void; privacySetting?: ReactNode }) {
   const [view, setView] = useState<GeminiView>()
   const [draft, setDraft] = useState<GeminiPreferences>()
   const [pending, setPending] = useState(false)
@@ -109,6 +109,7 @@ export function GeminiSettings({ close }: { close: () => void }) {
         <h1 id="gemini-heading" className="text-lg font-semibold">Settings</h1>
         <Button type="button" variant="outline" onClick={close}>Back</Button>
       </header>
+      {privacySetting}
       <ShortcutSettings disabled={disabled} />
       <div className="grid gap-2 rounded-lg border border-border bg-card p-3">
         <p role="status" className="text-sm">{view ? credentials[view.credentialStatus] : "Checking Credential Manager…"}</p>

@@ -28,17 +28,18 @@ fn notify(app: &AppHandle, window: &str) {
 }
 
 fn hide(app: &AppHandle, label: &str) -> Result<(), CaptureError> {
-    app.get_webview_window(label)
-        .ok_or(CaptureError::Unavailable)?
-        .hide()
-        .map_err(|_| CaptureError::Unavailable)
+    match app.get_webview_window(label) {
+        Some(window) => window.hide().map_err(|_| CaptureError::Unavailable),
+        None if label == ASSISTANT => Ok(()),
+        None => Err(CaptureError::Unavailable),
+    }
 }
 
 fn fail(app: &AppHandle, id: u32, error: CaptureError) {
     app.state::<CaptureState>().lock().unwrap().fail(id, error);
     let _ = hide(app, OVERLAY);
     notify(app, OVERLAY);
-    show_review(app);
+    show_review(app, None);
 }
 
 pub fn busy(app: &AppHandle) -> bool {
@@ -50,11 +51,18 @@ pub fn begin_capture(app: &AppHandle) {
 }
 
 fn start_capture(app: &AppHandle) -> Result<(), CaptureError> {
+    if app
+        .state::<crate::assistant_startup::AssistantStartup>()
+        .creating()
+    {
+        return Err(CaptureError::Busy);
+    }
     let id = crate::gemini_settings::while_idle(app, || {
         app.state::<CaptureState>().lock().unwrap().begin()
     })
     .map_err(|_| CaptureError::Busy)?
     .ok_or(CaptureError::Busy)?;
+    crate::cancel_pending_assistant(app);
     let display = (|| {
         let pointer = app
             .cursor_position()
@@ -140,12 +148,12 @@ fn show_selection(
         .map_err(|_| CaptureError::Unavailable)
 }
 
-fn show_review(app: &AppHandle) {
+fn show_review(app: &AppHandle, placement: Option<(Display, crate::desktop::Rect)>) {
     notify(app, ASSISTANT);
-    show_assistant(app);
+    show_assistant(app, placement);
 }
 
-fn position_review(app: &AppHandle, display: Display, region: crate::desktop::Rect) {
+pub fn position_review(app: &AppHandle, display: Display, region: crate::desktop::Rect) {
     let Some(window) = app.get_webview_window(ASSISTANT) else {
         return;
     };
@@ -283,10 +291,7 @@ pub fn submit_selection(
                 .lock()
                 .unwrap()
                 .finish(session_id, preview);
-            if let Some(region) = region {
-                position_review(&ui_app, display, region);
-            }
-            show_review(&ui_app);
+            show_review(&ui_app, region.map(|region| (display, region)));
         });
     });
     Ok(())

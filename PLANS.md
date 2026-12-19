@@ -101,12 +101,14 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 
 ## Phase 05 — Usability & UX Improvements
 
-**Status** — User-approved for the Windows PoC. **Depends on** — Phase 04.
+**Status** — Approved for the Windows PoC, including usability, neon overlay, Privacy Mode and startup lifecycle. **Depends on** — Phase 04.
 
 - [x] Implement a compact resizable and draggable native assistant positioned beside the selection and clamped to the monitor work area. Persist size and pin.
 - [x] Add expandable capture review, mode buttons, Ask and follow-ups, response scrolling and code copying. Bound questions, conversation and requests in Rust. Keep conversation in memory and require explicit consent for every request.
 - [x] Implement Rust-owned configurable shortcuts with conflict recovery, reset and restart persistence. Persist mode and translation language. Add local numeric mode selection, Enter/Ctrl+Enter, Escape and accessible controls.
 - [x] Accept usability and neon capture changes after common offline checks and user Windows approval. Preserve unresolved display-matrix and earlier failure evidence.
+- [x] Add optional Privacy Mode, disabled by default, with a Rust-owned native protection toggle, saved preference, actual-status indicator and actionable failure states. The user confirmed manual verification passed.
+- [x] Resolve the startup assistant window that remained white until interaction. The user verified startup without the blank window, both Settings and Capture as first interaction, Privacy Mode enabled and disabled, and existing functionality.
 
 **Verification** — Common checks, plus user desktop verification with `npm.cmd run tauri dev` and synthetic screen content.
 
@@ -115,6 +117,10 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 **Manual evidence** — The user confirmed that the Phase 05 usability improvements and neon capture overlay were manually tested and approved on Windows. The report did not itemize individual cases or display configurations. Mixed DPI and multi-monitor verification remain open, as do the earlier Explain failure cause and Phase 04's dedicated keyboard-navigation check.
 
 The final overlay styling regression passed typecheck, 12 Vitest tests, Vite build, all four targeted Rust capture tests and Git whitespace checks.
+
+**Privacy Mode** — Windows-only implementation uses Tauri's native content protection on the assistant and reads Windows display affinity to confirm the applied state. Windows 10 version 2004 and later support exclusion from compatible capture APIs; earlier versions may blank the window. An unconfirmed state is explicitly identified. Capture-method compatibility varies. Local checks passed with 15 Vitest and 25 Rust tests (24 unit and one capability integration), typecheck, Vite build, rustfmt, Clippy and Git whitespace checks. The user confirmed manual verification passed; the report did not detail individual capture tools or display configurations.
+
+**Startup window lifecycle** — The user confirmed that the first background/readiness fix did not resolve a white window that persisted until capture or tray Settings, even after frontend readiness. Normal close controls could not dismiss it. Win32 enumeration after user interaction showed a single responsive process with both assistant and overlay HWNDs hidden. Compared with approved commit `6291654`, Privacy Mode added a display-affinity mutation to the already-created hidden assistant during startup. The exact original compositor failure remains unconfirmed. The revised lifecycle creates the assistant only when requested, with saved size, pin and content protection supplied at creation. Native creation runs outside synchronous event handlers; presentation waits for both window creation and React readiness. Capture accepts an absent assistant and queues its crop placement for first presentation. Typecheck, Vite build, 16 Vitest and 28 Rust tests passed, including lazy creation, duplicate-request prevention and readiness ordering; rustfmt, Clippy and whitespace checks passed. A corrected dev startup registered the shortcut and logged `assistant created: false`; native enumeration confirmed no assistant HWND, only the hidden selection overlay and native helper windows. The diagnostic was stopped from the terminal and no ScreenLens or Vite process remained. The user confirmed PASS for startup without a blank window, Settings and Capture as first interaction, Privacy Mode enabled and disabled, and existing functionality. The report did not separately itemize tray Quit or display configurations.
 
 ## Phase 06 — Proof of Concept Verification
 

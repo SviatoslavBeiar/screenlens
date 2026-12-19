@@ -12,10 +12,13 @@ fn assistant_and_overlay_have_separate_local_permissions() {
     assert_eq!(
         assistant["permissions"],
         json!([
+            "allow-assistant-ready",
             "allow-assistant-status",
             "allow-retry-shortcut",
             "allow-set-capture-shortcut",
             "allow-set-pin",
+            "allow-privacy-status",
+            "allow-set-privacy-mode",
             "allow-save-analysis-choices",
             "allow-dismiss-assistant",
             "allow-assistant-state",
@@ -54,7 +57,12 @@ fn assistant_and_overlay_have_separate_local_permissions() {
     let windows = config["app"]["windows"].as_array().unwrap();
     assert_eq!(windows.len(), 2);
     assert_eq!(windows[0]["label"], "assistant");
+    assert_eq!(windows[0]["create"], false);
     assert_eq!(windows[0]["visible"], false);
+    assert_eq!(windows[0]["focus"], false);
+    assert_eq!(windows[0]["theme"], "Dark");
+    assert_eq!(windows[0]["backgroundColor"], json!([20, 23, 32, 255]));
     assert_eq!(windows[1]["label"], "overlay");
     assert_eq!(windows[1]["visible"], false);
+    assert_eq!(windows[1]["backgroundColor"], json!([0, 0, 0, 0]));
 }

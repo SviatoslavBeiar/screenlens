@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, LogicalSize, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::{
@@ -48,6 +48,7 @@ pub struct DesktopPreferences {
     pub pinned: bool,
     pub window_size: WindowSize,
     pub last_mode: Mode,
+    pub privacy_mode: bool,
 }
 
 impl Default for DesktopPreferences {
@@ -57,6 +58,7 @@ impl Default for DesktopPreferences {
             pinned: true,
             window_size: WindowSize::default(),
             last_mode: Mode::Explain,
+            privacy_mode: false,
         }
     }
 }
@@ -253,13 +255,28 @@ pub fn initialize(app: &AppHandle) {
         .unwrap_or_default()
         .desktop;
     *app.state::<ActiveShortcut>().0.lock().unwrap() = prefs.shortcut;
-    if let Some(window) = app.get_webview_window(ASSISTANT) {
-        let _ = window.set_size(LogicalSize::new(
-            prefs.window_size.width,
-            prefs.window_size.height,
-        ));
-        let _ = window.set_always_on_top(prefs.pinned);
-    }
+}
+
+pub fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let prefs = settings_path(app)
+        .and_then(|path| Preferences::load(&path))
+        .unwrap_or_default()
+        .desktop;
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == ASSISTANT)
+        .cloned()
+        .ok_or(tauri::Error::WindowNotFound)?;
+    config.width = f64::from(prefs.window_size.width);
+    config.height = f64::from(prefs.window_size.height);
+    config.always_on_top = prefs.pinned;
+    // Apply the persisted affinity during requested window construction. The
+    // default disabled state needs no SetWindowDisplayAffinity call at all.
+    config.content_protected = cfg!(windows) && prefs.privacy_mode;
+    WebviewWindowBuilder::from_config(app, &config)?.build()
 }
 
 pub fn remember_size(app: &AppHandle) {
@@ -297,6 +314,146 @@ pub fn set_pin(window: WebviewWindow, pinned: bool) -> Result<(), AiError> {
         return Err(error);
     }
     Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ProtectionState {
+    Off,
+    Excluded,
+    MonitorOnly,
+    Unknown,
+    Unsupported,
+}
+
+impl ProtectionState {
+    fn enabled(self) -> Option<bool> {
+        match self {
+            Self::Off => Some(false),
+            Self::Excluded | Self::MonitorOnly => Some(true),
+            Self::Unknown | Self::Unsupported => None,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyStatus {
+    state: ProtectionState,
+    requested: bool,
+    error: Option<&'static str>,
+}
+
+impl PrivacyStatus {
+    fn observed(state: ProtectionState, requested: bool) -> Self {
+        let error = match state {
+            ProtectionState::Unsupported => Some("unsupported"),
+            ProtectionState::Unknown => Some("unconfirmed"),
+            _ if state.enabled() != Some(requested) => Some("native_failed"),
+            _ => None,
+        };
+        Self {
+            state,
+            requested,
+            error,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn protection_state(window: &WebviewWindow) -> ProtectionState {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR, WDA_NONE,
+    };
+    let Ok(hwnd) = window.hwnd() else {
+        return ProtectionState::Unknown;
+    };
+    let mut affinity = 0;
+    // Tauri's Windows setter does not expose the result of SetWindowDisplayAffinity.
+    // Read the native affinity to distinguish applied protection from API failure.
+    if unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) }.is_err() {
+        return ProtectionState::Unknown;
+    }
+    match affinity {
+        value if value == WDA_NONE.0 => ProtectionState::Off,
+        value if value == WDA_EXCLUDEFROMCAPTURE.0 => ProtectionState::Excluded,
+        value if value == WDA_MONITOR.0 => ProtectionState::MonitorOnly,
+        _ => ProtectionState::Unknown,
+    }
+}
+
+#[cfg(not(windows))]
+fn protection_state(_window: &WebviewWindow) -> ProtectionState {
+    ProtectionState::Unsupported
+}
+
+fn apply_protection(window: &WebviewWindow, requested: bool) -> (ProtectionState, bool) {
+    if !cfg!(windows) {
+        return (ProtectionState::Unsupported, false);
+    }
+    let succeeded = window.set_content_protected(requested).is_ok();
+    (protection_state(window), succeeded)
+}
+
+fn stored_privacy(app: &AppHandle) -> bool {
+    settings_path(app)
+        .and_then(|path| Preferences::load(&path))
+        .unwrap_or_default()
+        .desktop
+        .privacy_mode
+}
+
+#[tauri::command]
+pub fn privacy_status(window: WebviewWindow) -> Result<PrivacyStatus, AiError> {
+    permit(&window)?;
+    Ok(PrivacyStatus::observed(
+        protection_state(&window),
+        stored_privacy(window.app_handle()),
+    ))
+}
+
+fn change_privacy(
+    previous: ProtectionState,
+    saved: bool,
+    requested: bool,
+    mut apply: impl FnMut(bool) -> (ProtectionState, bool),
+    persist: impl FnOnce(bool) -> Result<(), AiError>,
+) -> PrivacyStatus {
+    let (state, succeeded) = apply(requested);
+    if state == ProtectionState::Unsupported {
+        return PrivacyStatus::observed(state, saved);
+    }
+    if !succeeded || state.enabled().is_some_and(|enabled| enabled != requested) {
+        return PrivacyStatus {
+            state,
+            requested: saved,
+            error: Some("native_failed"),
+        };
+    }
+    // Preserve the requested preference if Windows cannot report its current
+    // affinity, but expose the unconfirmed state instead of claiming protection.
+    if persist(requested).is_err() {
+        let (state, _) = apply(previous.enabled().unwrap_or(saved));
+        return PrivacyStatus {
+            state,
+            requested: saved,
+            error: Some("save_failed"),
+        };
+    }
+    PrivacyStatus::observed(state, requested)
+}
+
+#[tauri::command]
+pub fn set_privacy_mode(window: WebviewWindow, enabled: bool) -> Result<PrivacyStatus, AiError> {
+    permit(&window)?;
+    let app = window.app_handle();
+    Ok(change_privacy(
+        protection_state(&window),
+        stored_privacy(app),
+        enabled,
+        |requested| apply_protection(&window, requested),
+        |requested| update(app, |prefs| prefs.desktop.privacy_mode = requested),
+    ))
 }
 
 #[tauri::command]
@@ -365,6 +522,119 @@ pub fn adjacent_position(
 mod tests {
     use super::*;
     use std::{cell::RefCell, collections::HashSet};
+
+    #[test]
+    fn privacy_defaults_off_and_toggles_only_the_native_state() {
+        assert!(!DesktopPreferences::default().privacy_mode);
+        let writes = RefCell::new(Vec::new());
+        let apply = |enabled| {
+            (
+                if enabled {
+                    ProtectionState::Excluded
+                } else {
+                    ProtectionState::Off
+                },
+                true,
+            )
+        };
+        let persist = |enabled| {
+            writes.borrow_mut().push(enabled);
+            Ok(())
+        };
+        let on = change_privacy(ProtectionState::Off, false, true, apply, persist);
+        assert_eq!(
+            on,
+            PrivacyStatus {
+                state: ProtectionState::Excluded,
+                requested: true,
+                error: None
+            }
+        );
+        let off = change_privacy(on.state, true, false, apply, persist);
+        assert_eq!(
+            off,
+            PrivacyStatus {
+                state: ProtectionState::Off,
+                requested: false,
+                error: None
+            }
+        );
+        assert_eq!(*writes.borrow(), vec![true, false]);
+    }
+
+    #[test]
+    fn privacy_native_failure_is_reported_without_claiming_or_saving_protection() {
+        let result = change_privacy(
+            ProtectionState::Off,
+            false,
+            true,
+            |_| (ProtectionState::Off, true),
+            |_| panic!("failed affinity must not be saved"),
+        );
+        assert_eq!(result.state, ProtectionState::Off);
+        assert_eq!(result.error, Some("native_failed"));
+        let result = change_privacy(
+            ProtectionState::Excluded,
+            true,
+            false,
+            |_| (ProtectionState::Excluded, false),
+            |_| panic!("failed affinity must not be saved"),
+        );
+        assert_eq!(result.state, ProtectionState::Excluded);
+        assert_eq!(result.error, Some("native_failed"));
+        let unsupported = change_privacy(
+            ProtectionState::Unsupported,
+            false,
+            true,
+            |_| (ProtectionState::Unsupported, false),
+            |_| panic!("unsupported platform must not save"),
+        );
+        assert_eq!(unsupported.error, Some("unsupported"));
+    }
+
+    #[test]
+    fn privacy_distinguishes_unconfirmed_and_legacy_states_and_recovers_from_save_failure() {
+        let unknown = change_privacy(
+            ProtectionState::Off,
+            false,
+            true,
+            |_| (ProtectionState::Unknown, true),
+            |requested| {
+                assert!(requested);
+                Ok(())
+            },
+        );
+        assert_eq!(unknown.state, ProtectionState::Unknown);
+        assert_eq!(unknown.error, Some("unconfirmed"));
+        assert!(unknown.requested);
+        let monitor = PrivacyStatus::observed(ProtectionState::MonitorOnly, true);
+        assert_eq!(monitor.error, None);
+        let attempts = RefCell::new(Vec::new());
+        let result = change_privacy(
+            ProtectionState::Off,
+            false,
+            true,
+            |enabled| {
+                attempts.borrow_mut().push(enabled);
+                (
+                    if enabled {
+                        ProtectionState::Excluded
+                    } else {
+                        ProtectionState::Off
+                    },
+                    true,
+                )
+            },
+            |_| Err(AiError::SettingsUnavailable),
+        );
+        assert_eq!(result.state, ProtectionState::Off);
+        assert_eq!(result.error, Some("save_failed"));
+        assert_eq!(*attempts.borrow(), vec![true, false]);
+        assert_eq!(
+            PrivacyStatus::observed(ProtectionState::Off, true).error,
+            Some("native_failed")
+        );
+    }
 
     #[test]
     fn adjacent_position_uses_available_space_and_signed_work_areas() {
