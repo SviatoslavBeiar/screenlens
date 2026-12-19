@@ -1,9 +1,10 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
+import type { HistoryPreferences } from "@/history-ipc"
 
 export type Mode = "explain" | "translate" | "fix_code" | "ask"
 export type DesktopPreferences = { shortcut: string; pinned: boolean; privacyMode: boolean; lastMode: Mode; windowSize: { width: number; height: number } }
-export type GeminiPreferences = { modelId: string; targetLanguage: string; desktop?: DesktopPreferences }
+export type GeminiPreferences = { modelId: string; targetLanguage: string; desktop?: DesktopPreferences; history?: HistoryPreferences }
 export type AnalysisOptions = { question?: string; followUp?: boolean }
 export type GeminiView = {
   preferences: GeminiPreferences
@@ -18,6 +19,7 @@ export type AnalysisEvent = Ticket & (
   | { kind: "delta"; text: string }
   | { kind: "done" | "cancelled" }
   | { kind: "error"; code: string }
+  | { kind: "history_error"; code: string }
 )
 
 export const readGeminiSettings = () => invoke<GeminiView>("gemini_settings")

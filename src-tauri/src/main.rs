@@ -7,6 +7,8 @@ mod capture_lifecycle;
 mod credentials;
 mod desktop;
 mod gemini_settings;
+mod history;
+mod history_commands;
 
 use assistant_startup::{AssistantStartup, AssistantView, ShowAction};
 use capture_lifecycle::{begin_capture, CaptureState, OVERLAY};
@@ -159,8 +161,18 @@ fn main() {
             gemini_settings::test_gemini_connection,
             gemini_settings::start_analysis,
             gemini_settings::cancel_analysis,
+            history_commands::save_history_preferences,
+            history_commands::list_history,
+            history_commands::history_detail,
+            history_commands::history_image,
+            history_commands::rename_history,
+            history_commands::delete_history,
+            history_commands::clear_history,
+            history_commands::remove_history_screenshots,
+            history_commands::restore_history,
         ])
         .setup(|app| {
+            history_commands::initialize(app.handle());
             let capture = MenuItem::with_id(app, "capture", "Capture", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -189,7 +201,7 @@ fn main() {
                         if let Err(error) = app.global_shortcut().unregister_all() {
                             eprintln!("Could not release the ScreenLens shortcut: {error}");
                         }
-                        app.exit(0);
+                        history_commands::shutdown(app);
                     }
                     _ => {}
                 })

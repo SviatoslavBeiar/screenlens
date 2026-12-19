@@ -23,6 +23,15 @@ fn main() {
         "test_gemini_connection",
         "start_analysis",
         "cancel_analysis",
+        "save_history_preferences",
+        "list_history",
+        "history_detail",
+        "history_image",
+        "rename_history",
+        "delete_history",
+        "clear_history",
+        "remove_history_screenshots",
+        "restore_history",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("build ScreenLens Tauri permissions");

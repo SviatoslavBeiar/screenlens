@@ -9,6 +9,7 @@ import {
 } from "@/gemini-ipc"
 import { useAnalysis } from "@/use-analysis"
 import { readShortcutStatus, setCaptureShortcut, type ShortcutStatus } from "@/assistant-ipc"
+import { HistorySettings } from "@/history-settings"
 
 const defaults: GeminiPreferences = { modelId: "", targetLanguage: "en" }
 const credentials = { missing: "No API key stored", configured: "API key stored", unavailable: "Credential Manager unavailable" }
@@ -110,6 +111,7 @@ export function GeminiSettings({ close, privacySetting }: { close: () => void; p
         <Button type="button" variant="outline" onClick={close}>Back</Button>
       </header>
       {privacySetting}
+      <HistorySettings preferences={view?.preferences.history} disabled={disabled || !view} refresh={refresh} />
       <ShortcutSettings disabled={disabled} />
       <div className="grid gap-2 rounded-lg border border-border bg-card p-3">
         <p role="status" className="text-sm">{view ? credentials[view.credentialStatus] : "Checking Credential Manager…"}</p>

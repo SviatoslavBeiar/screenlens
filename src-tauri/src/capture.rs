@@ -130,6 +130,8 @@ pub struct Preview {
     pub meta: PreviewMeta,
     pub png: Vec<u8>,
     pub conversation: Vec<Turn>,
+    pub history_id: Option<i64>,
+    pub restored: bool,
     pub screen_region: crate::desktop::Rect,
 }
 
@@ -166,6 +168,8 @@ impl CropJob {
             },
             png,
             conversation: Vec::new(),
+            history_id: None,
+            restored: false,
             screen_region: crate::desktop::Rect {
                 x: i64::from(selection.display.x) + i64::from(crop.x),
                 y: i64::from(selection.display.y) + i64::from(crop.y),
@@ -194,6 +198,31 @@ pub struct Sessions {
 }
 
 impl Sessions {
+    pub fn revision(&self) -> u32 {
+        self.last_id
+    }
+
+    pub fn restore(&mut self, saved: crate::history::Restored) -> Result<(), CaptureError> {
+        let id = self.begin().ok_or(CaptureError::Busy)?;
+        self.stage = Stage::Review(Preview {
+            meta: PreviewMeta {
+                session_id: id,
+                width: saved.width,
+                height: saved.height,
+            },
+            png: saved.png,
+            conversation: saved.turns,
+            history_id: Some(saved.id),
+            restored: true,
+            screen_region: crate::desktop::Rect {
+                x: 0,
+                y: 0,
+                width: i64::from(saved.width),
+                height: i64::from(saved.height),
+            },
+        });
+        Ok(())
+    }
     pub fn busy(&self) -> bool {
         !matches!(self.stage, Stage::Idle | Stage::Review(_))
     }
@@ -308,6 +337,7 @@ impl Sessions {
             .is_some_and(|preview| expected.is_none_or(|id| id == preview.meta.session_id))
         {
             self.stage = Stage::Idle;
+            self.last_id = self.last_id.wrapping_add(1);
         }
         if expected.is_none() {
             self.error = None;
@@ -443,6 +473,40 @@ mod tests {
         assert!(sessions.preview().is_some());
         assert_ne!(sessions.begin(), Some(id));
         assert!(sessions.preview().is_none());
+    }
+
+    #[test]
+    fn restored_conversation_replaces_capture_without_reusing_its_session() {
+        let mut sessions = Sessions::default();
+        let old = sessions.begin().unwrap();
+        sessions
+            .start_selection(old, DISPLAY, RgbaImage::new(DISPLAY.width, DISPLAY.height))
+            .unwrap();
+        let job = sessions.process(old, drag(2.0, 3.0, 11.0, 14.0)).unwrap();
+        sessions.finish(old, job.encode());
+        let png = sessions.preview().unwrap().png.clone();
+        sessions
+            .restore(crate::history::Restored {
+                id: 17,
+                width: 12,
+                height: 15,
+                png: png.clone(),
+                turns: vec![Turn {
+                    question: "Synthetic question".into(),
+                    answer: "Synthetic answer".into(),
+                }],
+            })
+            .unwrap();
+        let preview = sessions.preview().unwrap();
+        assert_ne!(preview.meta.session_id, old);
+        assert_eq!(preview.history_id, Some(17));
+        assert!(preview.restored);
+        assert_eq!(preview.png, png);
+        assert_eq!(preview.conversation[0].answer, "Synthetic answer");
+        assert!(matches!(
+            sessions.reviewed(old),
+            Err(CaptureError::StaleSession)
+        ));
     }
 
     #[test]

@@ -18,11 +18,12 @@ export function CapturePreview({ onRunningChange, visible = true, onCaptureChang
 
   if (state?.error || failed) return <p role="alert" className="text-sm">{captureErrorMessage(state?.error)}</p>
   const preview = state?.preview
-  return preview && <ReviewedCapture key={preview.sessionId} preview={preview} onRunningChange={onRunningChange} visible={visible} />
+  return preview && <ReviewedCapture key={preview.sessionId} preview={preview} restored={state?.restored ?? undefined} onRunningChange={onRunningChange} visible={visible} />
 }
 
-function ReviewedCapture({ preview, onRunningChange, visible }: {
+function ReviewedCapture({ preview, onRunningChange, visible, restored }: {
   preview: PreviewMeta
+  restored?: { question: string; answer: string }[]
   onRunningChange: (running: boolean) => void
   visible: boolean
 }) {
@@ -35,7 +36,7 @@ function ReviewedCapture({ preview, onRunningChange, visible }: {
   const [captureError, setCaptureError] = useState("")
   const [changing, setChanging] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  const analysis = useAnalysis({ kind: "capture", captureSessionId: sessionId })
+  const analysis = useAnalysis({ kind: "capture", captureSessionId: sessionId }, restored)
 
   useEffect(() => {
     onRunningChange(analysis.running)
@@ -90,7 +91,7 @@ function ReviewedCapture({ preview, onRunningChange, visible }: {
           {!expanded && url && <img className="size-14 shrink-0 rounded border border-border object-contain" src={url} alt="Selected screen region"
             onLoad={() => setImageReady(true)} onError={() => { setImageReady(false); setImageError(captureErrorMessage("preview_failed")) }} />}
           <div className="min-w-0 flex-1">
-            <h2 id="capture-heading" className="text-xs font-semibold">Captured region</h2>
+            <h2 id="capture-heading" className="text-xs font-semibold">{restored ? "Saved screenshot" : "Captured region"}</h2>
             <span className="text-xs tabular-nums text-muted-foreground">{preview.width} × {preview.height} px</span>
           </div>
           <Button type="button" variant="outline" className="size-8 p-0" title={expanded ? "Collapse preview" : "Expand preview"}
@@ -108,11 +109,11 @@ function ReviewedCapture({ preview, onRunningChange, visible }: {
       {captureError && <p role="alert" className="text-sm">{captureError}</p>}
       <div className="grid gap-1 text-[11px] text-muted-foreground">
         {settings?.preferences.modelId && <p className="wrap-anywhere">Gemini model <span className="font-medium text-foreground">{settings.preferences.modelId}</span></p>}
-        <p>Send to Gemini shares this image with Google Gemini for analysis.</p>
+        <p>{restored ? "Send to Gemini shares this saved screenshot with Google Gemini. A follow-up also shares completed conversation context." : "Send to Gemini shares this image with Google Gemini for analysis."}</p>
       </div>
       {problem && <p role="alert" className="text-sm">{problem}</p>}
       <AnalysisPanel analysis={analysis} defaultLanguage={settings?.preferences.targetLanguage ?? "en"}
-        defaultMode={settings?.preferences.desktop?.lastMode} keyboardEnabled={visible}
+        defaultMode={settings?.preferences.desktop?.lastMode} keyboardEnabled={visible} restored={Boolean(restored)}
         disabled={changing || !imageReady || !settings || Boolean(problem)} />
     </section>
   )

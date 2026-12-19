@@ -24,7 +24,7 @@ function validQuestion(value: string) {
   return value.trim().length > 0 && new TextEncoder().encode(value.trim()).length <= 2000
 }
 
-function CopyText({ text, code = false }: { text: string; code?: boolean }) {
+export function CopyText({ text, code = false }: { text: string; code?: boolean }) {
   const [status, setStatus] = useState("")
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -39,7 +39,7 @@ function CopyText({ text, code = false }: { text: string; code?: boolean }) {
   )
 }
 
-function ResponseMarkdown({ text, running = false }: { text: string; running?: boolean }) {
+export function ResponseMarkdown({ text, running = false }: { text: string; running?: boolean }) {
   return (
     <div className="model-response min-w-0 text-sm">
       <Markdown skipHtml allowedElements={textElements} unwrapDisallowed components={{
@@ -53,7 +53,7 @@ function ResponseMarkdown({ text, running = false }: { text: string; running?: b
 }
 
 export function AnalysisPanel({
-  analysis, defaultLanguage, defaultMode = "explain", disabled, synthetic = false, keyboardEnabled = true,
+  analysis, defaultLanguage, defaultMode = "explain", disabled, synthetic = false, keyboardEnabled = true, restored = false,
 }: {
   analysis: ReturnType<typeof useAnalysis>
   defaultLanguage: string
@@ -61,6 +61,7 @@ export function AnalysisPanel({
   disabled: boolean
   synthetic?: boolean
   keyboardEnabled?: boolean
+  restored?: boolean
 }) {
   const [selection, setSelection] = useState<Mode>()
   const [language, setLanguage] = useState<string>()
@@ -163,6 +164,7 @@ export function AnalysisPanel({
       </p>
       {preferenceError && <p role="alert" className="text-xs">{preferenceError}</p>}
       {result.error && <p role="alert" className="text-sm">{result.error}</p>}
+      {result.historyWarning && <p role="alert" className="text-xs">{result.historyWarning}</p>}
       {cancelError && <p role="alert" className="text-sm">{cancelError}</p>}
       {(history.length > 0 || result.text) && (
         <div ref={responsePane} onScroll={(event) => {
@@ -192,7 +194,7 @@ export function AnalysisPanel({
                 if (event.ctrlKey && event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); if (!event.repeat) submitFollowUp() }
               }} />
           </label>
-          <p className="text-[11px] text-muted-foreground">{completeTurns >= 6 ? "Conversation limit reached. Start another analysis." : "Follow-ups share the reviewed image and completed conversation with Gemini."}</p>
+          <p className="text-[11px] text-muted-foreground">{completeTurns >= 6 ? "Conversation limit reached. Start another analysis." : restored ? "Follow-ups share the saved screenshot and restored conversation context with Gemini." : "Follow-ups share the reviewed image and completed conversation with Gemini."}</p>
           <Button type="button" variant="outline" disabled={!canFollow} onClick={submitFollowUp}>Send follow-up to Gemini</Button>
         </div>
       )}

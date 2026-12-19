@@ -19,9 +19,10 @@ pub type CaptureState = Mutex<Sessions>;
 pub struct AssistantState {
     preview: Option<PreviewMeta>,
     error: Option<CaptureError>,
+    restored: Option<Vec<crate::ai::Turn>>,
 }
 
-fn notify(app: &AppHandle, window: &str) {
+pub fn notify(app: &AppHandle, window: &str) {
     if let Err(error) = app.emit_to(tauri::EventTarget::webview_window(window), CHANGED, ()) {
         eprintln!("Could not update the capture view: {error}");
     }
@@ -305,6 +306,10 @@ pub fn assistant_state(window: WebviewWindow) -> Result<AssistantState, CaptureE
     Ok(AssistantState {
         preview: state.preview().map(|preview| preview.meta),
         error: state.error,
+        restored: state
+            .preview()
+            .filter(|preview| preview.restored)
+            .map(|preview| preview.conversation.clone()),
     })
 }
 

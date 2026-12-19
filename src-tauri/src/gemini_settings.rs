@@ -56,6 +56,7 @@ struct Gate {
     next_request: u32,
     active: Option<Active>,
     dialog_open: bool,
+    finalizing: bool,
 }
 
 impl Default for Gate {
@@ -65,13 +66,14 @@ impl Default for Gate {
             next_request: 1,
             active: None,
             dialog_open: false,
+            finalizing: false,
         }
     }
 }
 
 impl Gate {
     fn ensure_idle(&self) -> Result<(), AiError> {
-        if self.active.is_some() || self.dialog_open {
+        if self.active.is_some() || self.dialog_open || self.finalizing {
             Err(AiError::Busy)
         } else {
             Ok(())
@@ -145,6 +147,7 @@ enum AnalysisKind {
     Done,
     Cancelled,
     Error { code: AiError },
+    HistoryError { code: crate::history::HistoryError },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -154,11 +157,20 @@ pub struct Preferences {
     pub target_language: String,
     #[serde(default, deserialize_with = "desktop_or_default")]
     pub desktop: crate::desktop::DesktopPreferences,
+    #[serde(default, deserialize_with = "history_or_default")]
+    pub history: crate::history::HistoryPreferences,
 }
 
 fn desktop_or_default<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<crate::desktop::DesktopPreferences, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn history_or_default<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<crate::history::HistoryPreferences, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
@@ -169,6 +181,7 @@ impl Default for Preferences {
             model_id: String::new(),
             target_language: "en".into(),
             desktop: Default::default(),
+            history: Default::default(),
         }
     }
 }
@@ -176,6 +189,7 @@ impl Default for Preferences {
 impl Preferences {
     fn canonicalize(mut self) -> Result<Self, AiError> {
         self.desktop.sanitize();
+        self.history.sanitize();
         validate_language(&self.target_language)?;
         if !self.model_id.is_empty() {
             self.model_id = ModelId::parse(&self.model_id)?.as_str().to_owned();
@@ -259,6 +273,33 @@ pub fn while_idle<T>(app: &AppHandle, action: impl FnOnce() -> T) -> Result<T, A
     Ok(action())
 }
 
+pub fn session_token(app: &AppHandle) -> u32 {
+    app.state::<GeminiSettings>()
+        .gate
+        .lock()
+        .unwrap()
+        .session_id
+}
+
+pub fn restore_if_current(
+    app: &AppHandle,
+    token: u32,
+    revision: u32,
+    saved: crate::history::Restored,
+) -> Result<(), AiError> {
+    let state = app.state::<GeminiSettings>();
+    let mut gate = state.gate.lock().unwrap();
+    gate.ensure_idle()?;
+    let captures = app.state::<CaptureState>();
+    let mut captures = captures.lock().unwrap();
+    if gate.session_id != token || captures.revision() != revision {
+        return Err(AiError::StaleCapture);
+    }
+    captures.restore(saved).map_err(|_| AiError::Busy)?;
+    gate.invalidate();
+    Ok(())
+}
+
 pub fn dismiss(app: &AppHandle) {
     app.state::<GeminiSettings>()
         .gate
@@ -302,7 +343,9 @@ pub fn save_gemini_preferences(
     let mut gate = state.gate.lock().unwrap();
     gate.ensure_idle()?;
     let path = settings_path(window.app_handle())?;
-    preferences.desktop = Preferences::load(&path).unwrap_or_default().desktop;
+    let existing = Preferences::load(&path).unwrap_or_default();
+    preferences.desktop = existing.desktop;
+    preferences.history = existing.history;
     preferences.save(&path)?;
     gate.invalidate();
     Ok(())
@@ -453,6 +496,8 @@ pub fn start_analysis(
     let key = state.vault.lock().unwrap().read()?;
     let preferences = Preferences::load(&settings_path(app)?)?;
     let model = ModelId::parse(&preferences.model_id)?;
+    let history_preferences = preferences.history;
+    let history_epoch = app.state::<crate::history::HistoryStore>().epoch();
     let language = request
         .target_language
         .unwrap_or(preferences.target_language);
@@ -467,6 +512,7 @@ pub fn start_analysis(
         if !request.follow_up {
             if let Some(preview) = app.state::<CaptureState>().lock().unwrap().reviewed_mut(id) {
                 preview.conversation.clear();
+                preview.history_id = None;
             }
         }
     }
@@ -500,21 +546,77 @@ pub fn start_analysis(
                 },
             )
             .await;
-        let mut gate = state.gate.lock().unwrap();
-        let event = gate.finish(ticket, result);
-        if matches!(event, Some(AnalysisKind::Done)) && gate.session_id == ticket.session_id {
-            if let Some(id) = capture_id {
-                if let Some(preview) = task_app
-                    .state::<CaptureState>()
-                    .lock()
-                    .unwrap()
-                    .reviewed_mut(id)
-                {
-                    preview.conversation.push(Turn { question, answer });
+        let (event, exchange) = {
+            let mut gate = state.gate.lock().unwrap();
+            let event = gate.finish(ticket, result);
+            let mut exchange = None;
+            if matches!(event, Some(AnalysisKind::Done)) && gate.session_id == ticket.session_id {
+                if let Some(id) = capture_id {
+                    if let Some(preview) = task_app
+                        .state::<CaptureState>()
+                        .lock()
+                        .unwrap()
+                        .reviewed_mut(id)
+                    {
+                        if history_preferences.enabled {
+                            exchange = Some(crate::history::Exchange {
+                                epoch: history_epoch,
+                                preferences: history_preferences,
+                                existing: preview.history_id,
+                                completion: uuid::Uuid::new_v4().to_string(),
+                                mode: request.mode,
+                                model: model.as_str().to_owned(),
+                                question: question.clone(),
+                                answer: answer.clone(),
+                                width: preview.meta.width,
+                                height: preview.meta.height,
+                                png: (history_preferences.save_screenshots
+                                    && preview.history_id.is_none())
+                                .then(|| png.to_vec()),
+                            });
+                        }
+                        preview.conversation.push(Turn { question, answer });
+                    }
+                }
+            }
+            gate.finalizing = exchange.is_some();
+            (event, exchange)
+        };
+        if let Some(exchange) = exchange {
+            let worker_app = task_app.clone();
+            let saved = tauri::async_runtime::spawn_blocking(move || {
+                worker_app
+                    .state::<crate::history::HistoryStore>()
+                    .save(exchange)
+            })
+            .await
+            .unwrap_or(Err(crate::history::HistoryError::Unavailable));
+            let mut gate = state.gate.lock().unwrap();
+            gate.finalizing = false;
+            if gate.session_id == ticket.session_id {
+                match saved {
+                    Ok(Some(history_id)) => {
+                        if let Some(id) = capture_id {
+                            if let Some(preview) = task_app
+                                .state::<CaptureState>()
+                                .lock()
+                                .unwrap()
+                                .reviewed_mut(id)
+                            {
+                                preview.history_id = Some(history_id);
+                            }
+                        }
+                    }
+                    Err(code) => {
+                        let _ = channel.send(AnalysisEvent {
+                            ticket,
+                            event: AnalysisKind::HistoryError { code },
+                        });
+                    }
+                    Ok(None) => {}
                 }
             }
         }
-        drop(gate);
         if let Some(event) = event {
             let _ = channel.send(AnalysisEvent { ticket, event });
         }
@@ -660,6 +762,15 @@ mod tests {
         assert_eq!(old.desktop.last_mode, Mode::Explain);
         assert!(!old.desktop.privacy_mode);
         assert_eq!(old.target_language, "pl");
+        assert_eq!(old.history, Default::default());
+        std::fs::write(
+            &path,
+            r#"{"modelId":"old","targetLanguage":"pl","history":{"enabled":"bad"}}"#,
+        )
+        .unwrap();
+        let fallback = Preferences::load(&path).unwrap();
+        assert_eq!(fallback.model_id, "old");
+        assert_eq!(fallback.history, Default::default());
         std::fs::write(
             &path,
             r#"{"modelId":"old","targetLanguage":"pl","desktop":{"lastMode":"bad"}}"#,
@@ -696,6 +807,11 @@ mod tests {
                     height: 640,
                 },
             },
+            history: crate::history::HistoryPreferences {
+                enabled: true,
+                save_screenshots: true,
+                retention_days: Some(7),
+            },
         }
         .save(&path)
         .unwrap();
@@ -704,6 +820,8 @@ mod tests {
         assert_eq!(saved.desktop.shortcut, "Ctrl+Shift+K");
         assert!(!saved.desktop.pinned);
         assert!(saved.desktop.privacy_mode);
+        assert!(saved.history.enabled && saved.history.save_screenshots);
+        assert_eq!(saved.history.retention_days, Some(7));
         assert_eq!(saved.desktop.last_mode, Mode::Ask);
         assert_eq!(saved.desktop.window_size.width, 500);
         std::fs::write(

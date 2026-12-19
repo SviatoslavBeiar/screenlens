@@ -1,4 +1,4 @@
-import { Aperture, CircleAlert, Eye, EyeOff, Keyboard, Pin, PinOff, Settings } from "lucide-react"
+import { Aperture, CircleAlert, Eye, EyeOff, History, Keyboard, Pin, PinOff, Settings } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { dismissAssistant, readPrivacyStatus, readShortcutStatus, retryShortcut, setPin, setPrivacyMode, signalAssistantReady, type PrivacyStatus, type ShortcutStatus } from "@/assistant-ipc"
 import { Button } from "@/components/ui/button"
@@ -6,6 +6,7 @@ import { CapturePreview } from "@/capture-preview"
 import { onDismissGeminiSettings, onOpenGeminiSettings, readGeminiSettings, geminiError } from "@/gemini-ipc"
 import { captureAgain } from "@/capture-ipc"
 import { GeminiSettings } from "@/gemini-settings"
+import { HistoryView } from "@/history-view"
 
 function privacyEnabled(privacy: PrivacyStatus | undefined) {
   return privacy?.state === "excluded" || privacy?.state === "monitor_only"
@@ -54,6 +55,7 @@ export function Assistant() {
   const [failed, setFailed] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
   const [hasCapture, setHasCapture] = useState(false)
   const [pinned, setPinned] = useState(true)
@@ -66,7 +68,7 @@ export function Assistant() {
 
   const captureChanged = useCallback((present: boolean) => {
     setHasCapture(present)
-    if (present) setSettings(false)
+    if (present) { setSettings(false); setHistoryOpen(false) }
   }, [])
 
   useEffect(() => {
@@ -103,8 +105,8 @@ export function Assistant() {
 
   useEffect(() => {
     let active = true
-    const open = onOpenGeminiSettings(() => { if (active) setSettings(true) })
-    const dismiss = onDismissGeminiSettings(() => { if (active) setSettings(false) })
+    const open = onOpenGeminiSettings(() => { if (active) { setSettings(true); setHistoryOpen(false) } })
+    const dismiss = onDismissGeminiSettings(() => { if (active) { setSettings(false); setHistoryOpen(false) } })
     // Effects run after React commits the assistant. Register window listeners
     // before notifying Rust so a queued tray Settings request cannot be missed.
     void Promise.allSettled([open, dismiss]).then(async (results) => {
@@ -186,7 +188,7 @@ export function Assistant() {
           <p className="text-xs text-muted-foreground">Uses Windows window protection for compatible capture and screen-sharing methods. Some capture methods can still show the assistant.</p>
           {privacyError(privacy) && <p role="alert" className="text-xs">{privacyError(privacy)}</p>}
         </section>
-      } /> : <header className="flex shrink-0 items-center gap-2">
+      } /> : historyOpen ? <HistoryView close={() => setHistoryOpen(false)} /> : <header className="flex shrink-0 items-center gap-2">
         <div className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
           <Aperture aria-hidden="true" size={19} />
         </div>
@@ -198,14 +200,15 @@ export function Assistant() {
           {pinned ? <Pin size={16} /> : <PinOff size={16} />}
         </Button>
         <PrivacyToggle privacy={privacy} pending={privacyPending} toggle={() => void togglePrivacy()} compact />
+        <Button type="button" variant="outline" className="size-8 p-0" aria-label="History" title="History" disabled={analyzing} onClick={() => setHistoryOpen(true)}><History size={16} /></Button>
         <Button type="button" variant="outline" className="size-8 p-0" aria-label="Settings" title="Settings" disabled={analyzing} onClick={() => setSettings(true)}><Settings size={16} /></Button>
       </header>}
       {!settings && (privacyEnabled(privacy) || privacy?.state === "unknown" || privacy?.state === "unsupported") &&
         <p role="status" className="text-xs text-primary">{privacyLabel(privacy)}</p>}
       {!settings && privacyError(privacy) && <p role="alert" className="text-xs">{privacyError(privacy)}</p>}
       {actionError && <p role="alert" className="text-xs">{actionError}</p>}
-      <div className={settings ? "hidden" : "flex min-h-0 flex-1 flex-col gap-2"}>
-      <CapturePreview onRunningChange={setAnalyzing} visible={!settings} onCaptureChange={captureChanged} />
+      <div className={settings || historyOpen ? "hidden" : "flex min-h-0 flex-1 flex-col gap-2"}>
+      <CapturePreview onRunningChange={setAnalyzing} visible={!settings && !historyOpen} onCaptureChange={captureChanged} />
       {(!hasCapture || failed || status?.registered === false) && <>
       <section className="rounded-lg border border-border bg-card p-4" aria-labelledby="shortcut-heading">
         <h2 id="shortcut-heading" className="flex items-center gap-2 text-sm font-semibold">

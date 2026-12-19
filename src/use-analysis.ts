@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react"
 import { cancelAnalysis, geminiError, readGeminiSettings, startAnalysis, type AnalysisImage, type AnalysisOptions, type Mode, type Ticket } from "@/gemini-ipc"
+import { historyError } from "@/history-ipc"
 
 export type ResultState = {
   phase: "idle" | "sending" | "streaming" | "done" | "cancelled" | "failed"
   text: string
   error?: string
   question?: string
+  historyWarning?: string
 }
 
 export type ConversationTurn = { question: string; text: string }
 const titles: Record<Mode, string> = { explain: "Explain", translate: "Translate", fix_code: "Fix Code", ask: "Ask" }
 
-export function useAnalysis(image: AnalysisImage) {
-  const [result, setResult] = useState<ResultState>({ phase: "idle", text: "" })
-  const [history, setHistory] = useState<ConversationTurn[]>([])
+export function useAnalysis(image: AnalysisImage, restored?: { question: string; answer: string }[]) {
+  const last = restored?.at(-1)
+  const [result, setResult] = useState<ResultState>(last ? { phase: "done", question: last.question, text: last.answer } : { phase: "idle", text: "" })
+  const [history, setHistory] = useState<ConversationTurn[]>(restored?.slice(0, -1).map(turn => ({ question: turn.question, text: turn.answer })) ?? [])
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState("")
   const active = useRef<{ ticket?: Ticket }>(undefined)
@@ -45,6 +48,10 @@ export function useAnalysis(image: AnalysisImage) {
         if (active.current !== operation || event.sessionId !== ticket.sessionId || event.requestId !== ticket.requestId) return
         if (event.kind === "delta") {
           setResult((previous) => ({ ...previous, phase: "streaming", text: previous.text + event.text }))
+          return
+        }
+        if (event.kind === "history_error") {
+          setResult((previous) => ({ ...previous, historyWarning: `Response completed, but history could not be saved. ${historyError(event.code)}` }))
           return
         }
         active.current = undefined
