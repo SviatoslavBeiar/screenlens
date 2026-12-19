@@ -11,6 +11,7 @@ use crate::{
 };
 
 pub const DEFAULT_SHORTCUT: &str = "Ctrl+Alt+Shift+S";
+pub const TRANSLATION_SHORTCUT: &str = "Ctrl+Alt+Shift+T";
 pub const MIN_WIDTH: u32 = 340;
 pub const MIN_HEIGHT: u32 = 320;
 
@@ -45,6 +46,7 @@ impl WindowSize {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopPreferences {
     pub shortcut: String,
+    pub translation_shortcut: String,
     pub pinned: bool,
     pub window_size: WindowSize,
     pub last_mode: Mode,
@@ -55,6 +57,7 @@ impl Default for DesktopPreferences {
     fn default() -> Self {
         Self {
             shortcut: DEFAULT_SHORTCUT.into(),
+            translation_shortcut: TRANSLATION_SHORTCUT.into(),
             pinned: true,
             window_size: WindowSize::default(),
             last_mode: Mode::Explain,
@@ -65,6 +68,8 @@ impl Default for DesktopPreferences {
 
 impl DesktopPreferences {
     pub fn sanitize(&mut self) {
+        self.translation_shortcut = validate_shortcut(&self.translation_shortcut)
+            .unwrap_or_else(|| TRANSLATION_SHORTCUT.into());
         self.window_size = self.window_size.bounded();
         self.shortcut =
             validate_shortcut(&self.shortcut).unwrap_or_else(|| DEFAULT_SHORTCUT.into());
@@ -103,19 +108,20 @@ fn validate_shortcut(value: &str) -> Option<String> {
     None
 }
 
-pub struct ActiveShortcut(Mutex<String>);
+pub struct ActiveShortcut(Mutex<[String; 2]>);
 
 impl Default for ActiveShortcut {
     fn default() -> Self {
-        Self(Mutex::new(DEFAULT_SHORTCUT.into()))
+        Self(Mutex::new([
+            DEFAULT_SHORTCUT.into(),
+            TRANSLATION_SHORTCUT.into(),
+        ]))
     }
 }
 
 impl ActiveShortcut {
-    pub fn matches(&self, shortcut: &Shortcut) -> bool {
-        self.0
-            .lock()
-            .unwrap()
+    pub fn matches(&self, shortcut: &Shortcut, translation: bool) -> bool {
+        self.0.lock().unwrap()[translation as usize]
             .parse::<Shortcut>()
             .is_ok_and(|current| current == *shortcut)
     }
@@ -155,11 +161,14 @@ fn refresh_tooltip(app: &AppHandle, status: &ShortcutStatus) {
 }
 
 #[tauri::command]
-pub fn assistant_status(app: AppHandle) -> ShortcutStatus {
-    let shortcut = app.state::<ActiveShortcut>().0.lock().unwrap().clone();
-    let registered = shortcut
-        .parse::<Shortcut>()
-        .is_ok_and(|shortcut| app.global_shortcut().is_registered(shortcut));
+pub fn assistant_status(app: AppHandle, translation: Option<bool>) -> ShortcutStatus {
+    let shortcuts = app.state::<ActiveShortcut>().0.lock().unwrap().clone();
+    let translation = translation.unwrap_or(false);
+    let shortcut = shortcuts[translation as usize].clone();
+    let registered = (!translation || shortcuts[0] != shortcuts[1])
+        && shortcut
+            .parse::<Shortcut>()
+            .is_ok_and(|shortcut| app.global_shortcut().is_registered(shortcut));
     ShortcutStatus {
         shortcut,
         registered,
@@ -169,13 +178,13 @@ pub fn assistant_status(app: AppHandle) -> ShortcutStatus {
 
 #[tauri::command]
 pub fn retry_shortcut(app: AppHandle) -> ShortcutStatus {
-    let status = assistant_status(app.clone());
+    let status = assistant_status(app.clone(), None);
     if !status.registered {
         if let Ok(shortcut) = status.shortcut.parse::<Shortcut>() {
             let _ = app.global_shortcut().register(shortcut);
         }
     }
-    let status = assistant_status(app.clone());
+    let status = assistant_status(app.clone(), None);
     refresh_tooltip(&app, &status);
     status
 }
@@ -210,10 +219,19 @@ fn change_shortcut(
 pub fn set_capture_shortcut(
     window: WebviewWindow,
     shortcut: String,
+    translation: Option<bool>,
 ) -> Result<ShortcutStatus, AiError> {
     permit(&window)?;
     let app = window.app_handle();
-    let old = assistant_status(app.clone());
+    let old = assistant_status(app.clone(), translation);
+    let index = translation.unwrap_or(false) as usize;
+    let other = app.state::<ActiveShortcut>().0.lock().unwrap()[1 - index].clone();
+    if validate_shortcut(&shortcut).as_ref() == Some(&other) {
+        return Ok(ShortcutStatus {
+            error: Some("shortcut_conflict"),
+            ..old
+        });
+    }
     let manager = app.global_shortcut();
     let register = |value: &str| {
         value
@@ -221,23 +239,33 @@ pub fn set_capture_shortcut(
             .is_ok_and(|s| manager.is_registered(s) || manager.register(s).is_ok())
     };
     let unregister = |value: &str| {
+        if value == other {
+            return true;
+        }
         value
             .parse::<Shortcut>()
             .is_ok_and(|s| !manager.is_registered(s) || manager.unregister(s).is_ok())
     };
     let result = change_shortcut(&old.shortcut, &shortcut, register, unregister, |value| {
-        update(app, |prefs| prefs.desktop.shortcut = value.into()).is_ok()
+        update(app, |prefs| {
+            if index == 1 {
+                prefs.desktop.translation_shortcut = value.into()
+            } else {
+                prefs.desktop.shortcut = value.into()
+            }
+        })
+        .is_ok()
     });
     let mut status = match result {
         Ok(value) => {
-            *app.state::<ActiveShortcut>().0.lock().unwrap() = value;
-            assistant_status(app.clone())
+            app.state::<ActiveShortcut>().0.lock().unwrap()[index] = value;
+            assistant_status(app.clone(), translation)
         }
         Err(error) => {
             if old.registered {
                 register(&old.shortcut);
             }
-            let mut status = assistant_status(app.clone());
+            let mut status = assistant_status(app.clone(), translation);
             status.error = Some(error);
             status
         }
@@ -245,8 +273,19 @@ pub fn set_capture_shortcut(
     if !status.registered && status.error.is_none() {
         status.error = Some("shortcut_conflict");
     }
-    refresh_tooltip(app, &status);
+    if index == 0 {
+        refresh_tooltip(app, &status);
+    }
     Ok(status)
+}
+
+pub fn register_translation_shortcut(app: &AppHandle) {
+    let [capture, translation] = app.state::<ActiveShortcut>().0.lock().unwrap().clone();
+    if translation != capture {
+        if let Ok(key) = translation.parse::<Shortcut>() {
+            let _ = app.global_shortcut().register(key);
+        }
+    }
 }
 
 pub fn initialize(app: &AppHandle) {
@@ -254,7 +293,7 @@ pub fn initialize(app: &AppHandle) {
         .and_then(|path| Preferences::load(&path))
         .unwrap_or_default()
         .desktop;
-    *app.state::<ActiveShortcut>().0.lock().unwrap() = prefs.shortcut;
+    *app.state::<ActiveShortcut>().0.lock().unwrap() = [prefs.shortcut, prefs.translation_shortcut];
 }
 
 pub fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -675,6 +714,10 @@ mod tests {
         ] {
             assert!(validate_shortcut(invalid).is_none());
         }
+        let shortcuts = ActiveShortcut::default();
+        let translation = TRANSLATION_SHORTCUT.parse::<Shortcut>().unwrap();
+        assert!(shortcuts.matches(&translation, true));
+        assert!(!shortcuts.matches(&translation, false));
         assert!(DEFAULT_SHORTCUT.parse::<Shortcut>().is_ok());
         let keys = RefCell::new(HashSet::from([DEFAULT_SHORTCUT.to_owned()]));
         let register = |name: &str| keys.borrow_mut().insert(name.to_owned());

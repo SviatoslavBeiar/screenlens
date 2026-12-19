@@ -9,6 +9,7 @@ mod desktop;
 mod gemini_settings;
 mod history;
 mod history_commands;
+mod translation;
 
 use assistant_startup::{AssistantStartup, AssistantView, ShowAction};
 use capture_lifecycle::{begin_capture, CaptureState, OVERLAY};
@@ -124,21 +125,30 @@ fn main() {
         .manage(CaptureState::default())
         .manage(gemini_settings::GeminiSettings::new())
         .manage(ActiveShortcut::default())
+        .manage(translation::Overlay::default())
         .manage(AssistantStartup::default())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    if app.state::<ActiveShortcut>().matches(shortcut)
-                        && event.state() == ShortcutState::Pressed
-                    {
-                        begin_capture(app);
+                    if event.state() == ShortcutState::Pressed {
+                        let shortcuts = app.state::<ActiveShortcut>();
+                        if shortcuts.matches(shortcut, false) {
+                            begin_capture(app);
+                        } else if shortcuts.matches(shortcut, true) {
+                            let _ = capture_lifecycle::start_capture(app, true);
+                        }
                     }
                 })
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
             assistant_ready,
+            capture_lifecycle::capture_translation,
+            gemini_settings::translate_region,
+            translation::translation_layout,
+            translation::translation_ready,
+            translation::close_translation,
             desktop::assistant_status,
             desktop::retry_shortcut,
             desktop::set_capture_shortcut,
@@ -174,9 +184,10 @@ fn main() {
         .setup(|app| {
             history_commands::initialize(app.handle());
             let capture = MenuItem::with_id(app, "capture", "Capture", true, None::<&str>)?;
+            let translate = MenuItem::with_id(app, "translate", "Translate Overlay", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&capture, &settings, &quit])?;
+            let menu = Menu::with_items(app, &[&capture, &translate, &settings, &quit])?;
             let icon = app
                 .default_window_icon()
                 .ok_or("ScreenLens icon is missing")?
@@ -188,13 +199,18 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "capture" => begin_capture(app),
+                    "translate" => {
+                        let _ = capture_lifecycle::start_capture(app, true);
+                    }
                     "settings"
                         if gemini_settings::while_idle(app, || !capture_lifecycle::busy(app))
                             == Ok(true) =>
                     {
+                        let _ = translation::dismiss(app);
                         request_assistant(app, AssistantView::Settings);
                     }
                     "quit" => {
+                        let _ = translation::dismiss(app);
                         desktop::remember_size(app);
                         gemini_settings::dismiss(app);
                         capture_lifecycle::close_assistant(app);
@@ -209,6 +225,7 @@ fn main() {
 
             desktop::initialize(app.handle());
             let registered = retry_shortcut(app.handle().clone()).registered;
+            desktop::register_translation_shortcut(app.handle());
             #[cfg(debug_assertions)]
             eprintln!("ScreenLens startup: global shortcut registered: {registered}; assistant created: {}", app.get_webview_window(ASSISTANT).is_some());
             if !registered {
@@ -221,6 +238,11 @@ fn main() {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     hide_assistant(window.app_handle());
+                }
+            } else if window.label() == "translation" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = translation::dismiss(window.app_handle());
                 }
             } else if window.label() == OVERLAY {
                 match event {

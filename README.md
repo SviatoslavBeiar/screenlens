@@ -20,7 +20,21 @@
 
 ScreenLens is a Windows desktop proof of concept for asking AI about a visible part of your screen. Press the configurable global shortcut, drag a region over the active application, and review the crop. Choose **Explain**, **Translate**, **Fix Code** or **Ask**, then select **Send to Gemini**. The floating assistant streams the response and supports cancellation, copying and follow-up questions within the current capture.
 
+## Translation Overlay
+
+![German original Mein Tag beside the English ScreenLens translation My Day](docs/images/translation-overlay-comparison.webp)
+
+Translate text in place without changing the underlying app. Use **Translate Overlay** from the tray or assistant, or press **Ctrl+Alt+Shift+T**. The shortcut can be changed or reset in Settings. Select text, review the crop and choose a target language tag such as `uk` for Ukrainian. The field starts with your saved translation language. **Translate text with Gemini** runs local recognition and sends only recognized text grouped into paragraphs with their IDs in one request to the configured model. The crop stays local. This flow skips SQLite history even when storage is enabled.
+
+Press **Esc** while the overlay has focus or click **×** to dismiss it. The overlay samples background colors locally, covers each paragraph with one rounded background and fits the translated text to its combined bounds. It estimates alignment and heading weight from the original lines. It stays fixed when the source moves or scrolls. Select a fresh region to update it. Leave a small margin around text. Dense layouts and long translations can require scrolling within a block. Recognition and placement depend on text size, contrast and layout. Decorative edges can still be mistaken for text, and textured backgrounds can show seams.
+
+Windows requires Tesseract at `%ProgramFiles%\Tesseract-OCR\tesseract.exe`. Install with `winget install --id UB-Mannheim.TesseractOCR -e --source winget`. The app uses available Ukrainian, Polish, German and English models in that order. Place the corresponding `ukr`, `pol`, `deu` or `eng` `.traineddata` files in Tesseract’s `tessdata` directory. At least one is required. [Official Tesseract models](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
+
+The existing **Translate** mode continues to use the reviewed image directly.
+
 ## Project status
+
+**Phase 08 — Static Translation Overlay** was manually verified and approved for the Windows PoC, including German-to-English translation. Multi-monitor and mixed-DPI placement remain unverified. Visual AI Annotations follows in Phase 09. The pending PoC verification and executable build moved to Phase 10.
 
 Phase 06 is approved for the Windows PoC after the user confirmed manual verification. It adds opt-in local SQLite history and separately opt-in screenshot storage, search, rename, retention, deletion and restoring saved conversations. Both storage preferences default to off, and the SQLite database is unencrypted. The common automated checks passed with 20 frontend tests and 35 Rust tests. The broader Windows verification matrix remains open. See [Phase 06](PLANS.md#phase-06--sqlite-history--local-persistence).
 

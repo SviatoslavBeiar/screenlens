@@ -1,5 +1,10 @@
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
+        "capture_translation",
+        "translate_region",
+        "translation_layout",
+        "translation_ready",
+        "close_translation",
         "assistant_ready",
         "assistant_status",
         "retry_shortcut",

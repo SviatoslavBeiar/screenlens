@@ -18,6 +18,7 @@ pub type CaptureState = Mutex<Sessions>;
 #[derive(serde::Serialize)]
 pub struct AssistantState {
     preview: Option<PreviewMeta>,
+    translation: bool,
     error: Option<CaptureError>,
     restored: Option<Vec<crate::ai::Turn>>,
 }
@@ -48,10 +49,16 @@ pub fn busy(app: &AppHandle) -> bool {
 }
 
 pub fn begin_capture(app: &AppHandle) {
-    let _ = start_capture(app);
+    let _ = start_capture(app, false);
 }
 
-fn start_capture(app: &AppHandle) -> Result<(), CaptureError> {
+#[tauri::command]
+pub fn capture_translation(window: WebviewWindow) -> Result<(), CaptureError> {
+    permit(&window, ASSISTANT)?;
+    start_capture(window.app_handle(), true)
+}
+
+pub fn start_capture(app: &AppHandle, translation: bool) -> Result<(), CaptureError> {
     if app
         .state::<crate::assistant_startup::AssistantStartup>()
         .creating()
@@ -59,7 +66,11 @@ fn start_capture(app: &AppHandle) -> Result<(), CaptureError> {
         return Err(CaptureError::Busy);
     }
     let id = crate::gemini_settings::while_idle(app, || {
-        app.state::<CaptureState>().lock().unwrap().begin()
+        let sessions = app.state::<CaptureState>();
+        let mut sessions = sessions.lock().unwrap();
+        let id = sessions.begin()?;
+        sessions.translation = translation;
+        Some(id)
     })
     .map_err(|_| CaptureError::Busy)?
     .ok_or(CaptureError::Busy)?;
@@ -76,6 +87,7 @@ fn start_capture(app: &AppHandle) -> Result<(), CaptureError> {
         if !display.contains(pointer.x, pointer.y) {
             return Err(CaptureError::Unavailable);
         }
+        crate::translation::dismiss(app).map_err(|_| CaptureError::Unavailable)?;
         hide(app, ASSISTANT)?;
         hide(app, OVERLAY)?;
         Ok(display)
@@ -103,7 +115,7 @@ fn start_capture(app: &AppHandle) -> Result<(), CaptureError> {
     Ok(())
 }
 
-fn display_still_present(app: &AppHandle, display: Display) -> bool {
+pub fn display_still_present(app: &AppHandle, display: Display) -> bool {
     app.monitor_from_point(f64::from(display.x), f64::from(display.y))
         .ok()
         .flatten()
@@ -304,6 +316,7 @@ pub fn assistant_state(window: WebviewWindow) -> Result<AssistantState, CaptureE
     let state = window.state::<CaptureState>();
     let state = state.lock().unwrap();
     Ok(AssistantState {
+        translation: state.translation,
         preview: state.preview().map(|preview| preview.meta),
         error: state.error,
         restored: state
@@ -325,7 +338,7 @@ pub fn read_crop_preview(window: WebviewWindow, session_id: u32) -> Result<Respo
 #[tauri::command]
 pub fn capture_again(window: WebviewWindow) -> Result<(), CaptureError> {
     permit(&window, ASSISTANT)?;
-    start_capture(window.app_handle())
+    start_capture(window.app_handle(), false)
 }
 
 #[tauri::command]

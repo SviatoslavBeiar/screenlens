@@ -21,7 +21,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-global-shortcut = "2"
 tempfile = "3"
-tokio = { version = "1", features = ["macros"] }
+tokio = { version = "1", features = ["macros", "process", "io-util", "time", "sync"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"

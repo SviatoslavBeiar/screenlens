@@ -14,23 +14,24 @@ import { HistorySettings } from "@/history-settings"
 const defaults: GeminiPreferences = { modelId: "", targetLanguage: "en" }
 const credentials = { missing: "No API key stored", configured: "API key stored", unavailable: "Credential Manager unavailable" }
 
-function ShortcutSettings({ disabled }: { disabled: boolean }) {
+function ShortcutSettings({ disabled, translation = false }: { disabled: boolean; translation?: boolean }) {
+  const defaultKey = translation ? "T" : "S"
   const [status, setStatus] = useState<ShortcutStatus>()
   const [draft, setDraft] = useState("")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
   useEffect(() => {
     let active = true
-    void readShortcutStatus().then((value) => {
+    void readShortcutStatus(translation).then((value) => {
       if (active) { setStatus(value); setDraft(value.shortcut) }
     }, () => { if (active) setError("Could not read the shortcut.") })
     return () => { active = false }
-  }, [])
+  }, [translation])
   async function apply(value: string) {
     setPending(true)
     setError("")
     try {
-      const updated = await setCaptureShortcut(value)
+      const updated = translation ? await setCaptureShortcut(value, true) : await setCaptureShortcut(value)
       setStatus(updated)
       if (!updated.error) setDraft(updated.shortcut)
       else setError(updated.error === "invalid_shortcut" ? "Use Ctrl with Alt and/or Shift plus a letter or digit."
@@ -39,25 +40,25 @@ function ShortcutSettings({ disabled }: { disabled: boolean }) {
     } catch { setError("Could not update the shortcut.") }
     finally { setPending(false) }
   }
-  return <section className="grid gap-2 rounded-lg border border-border bg-card p-3" aria-label="Capture shortcut">
-    <h2 className="text-sm font-semibold">Global capture shortcut</h2>
+  return <section className="grid gap-2 rounded-lg border border-border bg-card p-3" aria-label={translation ? "Translation shortcut" : "Capture shortcut"}>
+    <h2 className="text-sm font-semibold">{translation ? "Translate Overlay shortcut" : "Global capture shortcut"}</h2>
     <p className="text-xs text-muted-foreground">{status ? `${status.shortcut} · ${status.registered ? "Registered" : "Unavailable"}` : "Checking shortcut…"}</p>
     <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); void apply(draft) }}>
       <div className="grid grid-cols-2 gap-2">
-        <label className="grid gap-1 text-xs">Modifiers
-          <select className={fieldClass} value={draft.slice(0, -2) || "Ctrl+Alt+Shift"} disabled={disabled || pending} onChange={(event) => setDraft(event.target.value + "+" + (draft.slice(-1) || "S"))}>
+        <label className="grid gap-1 text-xs">{translation ? "Translation modifiers" : "Modifiers"}
+          <select className={fieldClass} value={draft.slice(0, -2) || "Ctrl+Alt+Shift"} disabled={disabled || pending} onChange={(event) => setDraft(event.target.value + "+" + (draft.slice(-1) || defaultKey))}>
             <option>Ctrl+Alt+Shift</option><option>Ctrl+Shift</option><option>Ctrl+Alt</option>
           </select>
         </label>
-        <label className="grid gap-1 text-xs">Key
-          <select className={fieldClass} value={draft.slice(-1) || "S"} disabled={disabled || pending} onChange={(event) => setDraft((draft.slice(0, -2) || "Ctrl+Alt+Shift") + "+" + event.target.value)}>
+        <label className="grid gap-1 text-xs">{translation ? "Translation key" : "Key"}
+          <select className={fieldClass} value={draft.slice(-1) || defaultKey} disabled={disabled || pending} onChange={(event) => setDraft((draft.slice(0, -2) || "Ctrl+Alt+Shift") + "+" + event.target.value)}>
             {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", key => <option key={key}>{key}</option>)}
           </select>
         </label>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={disabled || pending || !draft.trim()}>Apply shortcut</Button>
-        <Button type="button" variant="outline" disabled={disabled || pending} onClick={() => void apply("Ctrl+Alt+Shift+S")}>Reset to default</Button>
+        <Button type="submit" disabled={disabled || pending || !draft.trim()}>{translation ? "Apply translation shortcut" : "Apply shortcut"}</Button>
+        <Button type="button" variant="outline" disabled={disabled || pending} onClick={() => void apply("Ctrl+Alt+Shift+" + defaultKey)}>{translation ? "Reset translation shortcut" : "Reset to default"}</Button>
       </div>
     </form>
     {error && <p role="alert" className="text-xs">{error}</p>}
@@ -113,6 +114,7 @@ export function GeminiSettings({ close, privacySetting }: { close: () => void; p
       {privacySetting}
       <HistorySettings preferences={view?.preferences.history} disabled={disabled || !view} refresh={refresh} />
       <ShortcutSettings disabled={disabled} />
+      <ShortcutSettings translation disabled={disabled} />
       <div className="grid gap-2 rounded-lg border border-border bg-card p-3">
         <p role="status" className="text-sm">{view ? credentials[view.credentialStatus] : "Checking Credential Manager…"}</p>
         <div className="flex flex-wrap gap-2">

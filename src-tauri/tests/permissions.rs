@@ -12,6 +12,8 @@ fn assistant_and_overlay_have_separate_local_permissions() {
     assert_eq!(
         assistant["permissions"],
         json!([
+            "allow-capture-translation",
+            "allow-translate-region",
             "allow-assistant-ready",
             "allow-assistant-status",
             "allow-retry-shortcut",
@@ -61,10 +63,25 @@ fn assistant_and_overlay_have_separate_local_permissions() {
     assert!(overlay.get("remote").is_none());
     assert_eq!(
         config["app"]["security"]["capabilities"],
-        json!(["assistant", "overlay"])
+        json!(["assistant", "overlay", "translation"])
     );
     let windows = config["app"]["windows"].as_array().unwrap();
-    assert_eq!(windows.len(), 2);
+    assert_eq!(windows.len(), 3);
+    assert_eq!(windows[2]["create"], false);
+    assert_eq!(windows[2]["visible"], false);
+    assert_eq!(windows[2]["transparent"], true);
+    let translation: Value =
+        serde_json::from_str(include_str!("../capabilities/translation.json")).unwrap();
+    assert_eq!(translation["windows"], json!(["translation"]));
+    assert!(translation.get("remote").is_none());
+    assert_eq!(
+        translation["permissions"],
+        json!([
+            "allow-translation-layout",
+            "allow-translation-ready",
+            "allow-close-translation"
+        ])
+    );
     assert_eq!(windows[0]["label"], "assistant");
     assert_eq!(windows[0]["create"], false);
     assert_eq!(windows[0]["visible"], false);

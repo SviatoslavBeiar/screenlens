@@ -5,12 +5,13 @@ export type Point = { x: number; y: number }
 export type DragEndpoints = { start: Point; end: Point }
 export type PreviewMeta = { sessionId: number; width: number; height: number }
 export type SelectionContext = PreviewMeta & { scale: number }
-export type AssistantCapture = { preview: PreviewMeta | null; error: string | null; restored?: { question: string; answer: string }[] | null }
+export type AssistantCapture = { translation?: boolean; preview: PreviewMeta | null; error: string | null; restored?: { question: string; answer: string }[] | null }
 
 export const readCapture = () => invoke<AssistantCapture>("assistant_state")
 export const readSelection = () => invoke<SelectionContext | null>("selection_context")
 export const readPreview = (sessionId: number) => invoke<ArrayBuffer>("read_crop_preview", { sessionId })
 export const discardCapture = (sessionId: number) => invoke<void>("discard_capture", { sessionId })
+export const captureTranslation = () => invoke<void>("capture_translation")
 export const captureAgain = () => invoke<void>("capture_again")
 export const cancelSelection = (sessionId: number) => invoke<void>("cancel_selection", { sessionId })
 export const submitSelection = (sessionId: number, dragEndpoints: DragEndpoints) =>

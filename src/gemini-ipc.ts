@@ -46,6 +46,13 @@ export function startAnalysis(
 
 export function geminiError(error: unknown) {
   switch (error) {
+    case "ocr_limit": return "Too much text for one overlay. Select a smaller region."
+    case "ocr_timeout": return "Local text recognition timed out. Select a smaller region."
+    case "ocr_unavailable": return "Local OCR failed. Install Tesseract with English, German, Polish or Ukrainian data in Program Files and try again."
+    case "no_text": return "No text detected. Select a clearer or larger text region."
+    case "cancelled": return "Translation cancelled."
+    case "invalid_translation": return "Gemini returned incomplete or invalid translations. Retry or select fewer lines."
+    case "overlay_unavailable": return "Could not display the overlay. Capture the region again."
     case "missing_key": return "Add a Gemini API key in the native dialog."
     case "invalid_key": return "Enter a valid Gemini API key without spaces or line breaks."
     case "rejected_key": return "Gemini rejected the key or project access. Check the key and its permissions."

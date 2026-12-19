@@ -34,6 +34,12 @@ pub enum AiError {
     StaleRequest,
     WrongWindow,
     ConsentRequired,
+    OcrUnavailable,
+    OcrLimit,
+    OcrTimeout,
+    NoText,
+    InvalidTranslation,
+    OverlayUnavailable,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
