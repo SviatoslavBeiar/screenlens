@@ -28,17 +28,18 @@ fn notify(app: &AppHandle, window: &str) {
 }
 
 fn hide(app: &AppHandle, label: &str) -> Result<(), CaptureError> {
-    app.get_webview_window(label)
-        .ok_or(CaptureError::Unavailable)?
-        .hide()
-        .map_err(|_| CaptureError::Unavailable)
+    match app.get_webview_window(label) {
+        Some(window) => window.hide().map_err(|_| CaptureError::Unavailable),
+        None if label == ASSISTANT => Ok(()),
+        None => Err(CaptureError::Unavailable),
+    }
 }
 
 fn fail(app: &AppHandle, id: u32, error: CaptureError) {
     app.state::<CaptureState>().lock().unwrap().fail(id, error);
     let _ = hide(app, OVERLAY);
     notify(app, OVERLAY);
-    show_review(app);
+    show_review(app, None);
 }
 
 pub fn busy(app: &AppHandle) -> bool {
@@ -50,11 +51,18 @@ pub fn begin_capture(app: &AppHandle) {
 }
 
 fn start_capture(app: &AppHandle) -> Result<(), CaptureError> {
+    if app
+        .state::<crate::assistant_startup::AssistantStartup>()
+        .creating()
+    {
+        return Err(CaptureError::Busy);
+    }
     let id = crate::gemini_settings::while_idle(app, || {
         app.state::<CaptureState>().lock().unwrap().begin()
     })
     .map_err(|_| CaptureError::Busy)?
     .ok_or(CaptureError::Busy)?;
+    crate::cancel_pending_assistant(app);
     let display = (|| {
         let pointer = app
             .cursor_position()
@@ -140,23 +148,44 @@ fn show_selection(
         .map_err(|_| CaptureError::Unavailable)
 }
 
-fn show_review(app: &AppHandle) {
+fn show_review(app: &AppHandle, placement: Option<(Display, crate::desktop::Rect)>) {
     notify(app, ASSISTANT);
-    show_assistant(app);
+    show_assistant(app, placement);
 }
 
-fn position_review(app: &AppHandle, display: Display) {
+pub fn position_review(app: &AppHandle, display: Display, region: crate::desktop::Rect) {
     let Some(window) = app.get_webview_window(ASSISTANT) else {
         return;
     };
     if let Ok(Some(monitor)) = app.monitor_from_point(f64::from(display.x), f64::from(display.y)) {
-        if let Ok(size) = window.outer_size() {
+        if let (Ok(outer), Ok(inner), Ok(scale)) = (
+            window.outer_size(),
+            window.inner_size(),
+            window.scale_factor(),
+        ) {
             let work = monitor.work_area();
-            let x = i64::from(work.position.x)
-                + i64::from(work.size.width.saturating_sub(size.width) / 2);
-            let y = i64::from(work.position.y)
-                + i64::from(work.size.height.saturating_sub(size.height) / 2);
-            let _ = window.set_position(PhysicalPosition::new(x as i32, y as i32));
+            let ratio = display.scale / scale;
+            let physical = |value: u32| (f64::from(value) * ratio).round() as u32;
+            let chrome_width = physical(outer.width.saturating_sub(inner.width));
+            let chrome_height = physical(outer.height.saturating_sub(inner.height));
+            let width = physical(inner.width).min(work.size.width.saturating_sub(chrome_width));
+            let height = physical(inner.height).min(work.size.height.saturating_sub(chrome_height));
+            let (x, y) = crate::desktop::adjacent_position(
+                crate::desktop::Rect {
+                    x: i64::from(work.position.x),
+                    y: i64::from(work.position.y),
+                    width: i64::from(work.size.width),
+                    height: i64::from(work.size.height),
+                },
+                region,
+                i64::from(width + chrome_width),
+                i64::from(height + chrome_height),
+                (8.0 * display.scale).round() as i64,
+            );
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+            if width > 0 && height > 0 && (width != inner.width || height != inner.height) {
+                let _ = window.set_size(PhysicalSize::new(width, height));
+            }
         }
     }
 }
@@ -254,6 +283,7 @@ pub fn submit_selection(
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let preview = job.encode();
+        let region = preview.as_ref().ok().map(|preview| preview.screen_region);
         let ui_app = app.clone();
         let _ = app.run_on_main_thread(move || {
             ui_app
@@ -261,8 +291,7 @@ pub fn submit_selection(
                 .lock()
                 .unwrap()
                 .finish(session_id, preview);
-            position_review(&ui_app, display);
-            show_review(&ui_app);
+            show_review(&ui_app, region.map(|region| (display, region)));
         });
     });
     Ok(())

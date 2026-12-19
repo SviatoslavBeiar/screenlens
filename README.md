@@ -1,8 +1,12 @@
 # ScreenLens
 
-ScreenLens is a Windows desktop proof of concept for asking AI about a visible part of your screen. Press the global shortcut, drag a region over the active application, and review the crop and its pixel dimensions. Choose **Explain**, **Translate** with a target language, or **Fix Code**, then select **Send to Gemini**. The floating assistant streams the response and lets you cancel or copy it.
+ScreenLens is a Windows desktop proof of concept for asking AI about a visible part of your screen. Press the configurable global shortcut, drag a region over the active application, and review the crop. Choose **Explain**, **Translate**, **Fix Code** or **Ask**, then select **Send to Gemini**. The floating assistant streams the response and supports cancellation, copying and follow-up questions within the current capture.
 
 ## Project status
+
+Phase 05 adds the compact floating assistant, pin, expandable preview, cyan neon capture overlay, Ask, in-memory follow-ups, response/code copying, configurable shortcuts and saved preferences. The user manually tested and approved the usability and overlay changes on Windows. Automated checks passed with 12 frontend and 22 Rust tests. Multi-monitor and mixed-DPI verification remain open. See [Phase 05](PLANS.md#phase-05--usability--ux-improvements).
+
+The optional Privacy Mode extension and lazy assistant initialization are approved for the Windows PoC. Use the eye icon or Settings to enable Windows content protection for the assistant window. The preference defaults to off and is saved locally. Compatible capture tools may exclude the window or show blank content; other methods may still capture it. The user verified startup without a blank window, Settings and Capture as first interaction, both Privacy Mode states and existing functionality. All 16 frontend and 28 Rust tests passed. The exact original compositor failure remains unconfirmed. [Windows display affinity](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity)
 
 Phase 04 is approved for the Windows PoC. The user verified capture and preview, Explain on retry, Translate, Fix Code, streaming and Markdown, copy, live cancellation, capture again, discard, tray lifecycle, and Quit. The earlier Explain failure did not recur and its cause remains unverified. Windows automated checks passed with 8 frontend and 19 Rust tests. See the [Phase 04 verification record](PLANS.md#phase-04--floating-ai-assistant).
 
@@ -33,4 +37,4 @@ If Rust was installed without modifying PATH, prepend `$env:USERPROFILE\.cargo\b
 
 ## Privacy and Gemini access
 
-ScreenLens keeps desktop captures in memory. **Send to Gemini** shares the exact reviewed crop with Google Gemini. For developer verification, **Send synthetic image to Gemini** in Settings shares the bundled sample. Open tray **Settings**, enter your key directly in the native dialog, and save a Gemini model ID available to your project. **Test connection** checks model access without sending an image. The key stays in Windows Credential Manager. [Gemini API key guide](https://aistudio.google.com/docs/api-key), [Gemini API terms](https://aistudio.google.com/docs/terms)
+ScreenLens keeps desktop captures and current conversations in memory. **Send to Gemini** shares the exact reviewed crop with Google Gemini. Explicit follow-ups also share completed conversation context. For developer verification, **Send synthetic image to Gemini** in Settings shares the bundled sample. Open tray **Settings**, enter your key directly in the native dialog, and save a Gemini model ID available to your project. **Test connection** checks model access without sending an image. The key stays in Windows Credential Manager. [Gemini API key guide](https://aistudio.google.com/docs/api-key), [Gemini API terms](https://aistudio.google.com/docs/terms)

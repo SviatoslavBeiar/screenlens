@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     ai::{
         gemini::{AnalysisInput, GeminiProvider, ModelId, MAX_PNG},
-        validate_language, AiError, Mode,
+        prompt, validate_context, validate_language, AiError, Mode, Turn,
     },
     capture::Sessions,
     capture_lifecycle::CaptureState,
@@ -151,7 +151,16 @@ enum AnalysisKind {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preferences {
     model_id: String,
-    target_language: String,
+    pub target_language: String,
+    #[serde(default, deserialize_with = "desktop_or_default")]
+    pub desktop: crate::desktop::DesktopPreferences,
+}
+
+fn desktop_or_default<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<crate::desktop::DesktopPreferences, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 impl Default for Preferences {
@@ -159,12 +168,14 @@ impl Default for Preferences {
         Self {
             model_id: String::new(),
             target_language: "en".into(),
+            desktop: Default::default(),
         }
     }
 }
 
 impl Preferences {
     fn canonicalize(mut self) -> Result<Self, AiError> {
+        self.desktop.sanitize();
         validate_language(&self.target_language)?;
         if !self.model_id.is_empty() {
             self.model_id = ModelId::parse(&self.model_id)?.as_str().to_owned();
@@ -172,7 +183,7 @@ impl Preferences {
         Ok(self)
     }
 
-    fn load(path: &Path) -> Result<Self, AiError> {
+    pub fn load(path: &Path) -> Result<Self, AiError> {
         let file = match File::open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -181,19 +192,26 @@ impl Preferences {
             Err(_) => return Err(AiError::SettingsUnavailable),
         };
         let mut bytes = Vec::new();
-        file.take(1025)
+        file.take(4097)
             .read_to_end(&mut bytes)
             .map_err(|_| AiError::SettingsUnavailable)?;
-        if bytes.len() > 1024 {
+        if bytes.len() > 4096 {
             return Err(AiError::SettingsUnavailable);
         }
-        serde_json::from_slice::<Self>(&bytes)
-            .map_err(|_| AiError::SettingsUnavailable)?
+        let mut prefs =
+            serde_json::from_slice::<Self>(&bytes).map_err(|_| AiError::SettingsUnavailable)?;
+        if validate_language(&prefs.target_language).is_err() {
+            prefs.target_language = Self::default().target_language;
+        }
+        if !prefs.model_id.is_empty() && ModelId::parse(&prefs.model_id).is_err() {
+            prefs.model_id.clear();
+        }
+        prefs
             .canonicalize()
             .map_err(|_| AiError::SettingsUnavailable)
     }
 
-    fn save(self, path: &Path) -> Result<(), AiError> {
+    pub fn save(self, path: &Path) -> Result<(), AiError> {
         let prefs = self.canonicalize()?;
         let folder = path.parent().ok_or(AiError::SettingsUnavailable)?;
         std::fs::create_dir_all(folder).map_err(|_| AiError::SettingsUnavailable)?;
@@ -219,7 +237,7 @@ pub struct SettingsView {
     next_request_id: u32,
 }
 
-fn settings_path(app: &AppHandle) -> Result<PathBuf, AiError> {
+pub fn settings_path(app: &AppHandle) -> Result<PathBuf, AiError> {
     app.path()
         .app_config_dir()
         .map(|directory| directory.join("gemini-settings.json"))
@@ -277,13 +295,15 @@ pub fn gemini_settings(window: WebviewWindow) -> Result<SettingsView, AiError> {
 #[tauri::command]
 pub fn save_gemini_preferences(
     window: WebviewWindow,
-    preferences: Preferences,
+    mut preferences: Preferences,
 ) -> Result<(), AiError> {
     permit(&window)?;
     let state = window.state::<GeminiSettings>();
     let mut gate = state.gate.lock().unwrap();
     gate.ensure_idle()?;
-    preferences.save(&settings_path(window.app_handle())?)?;
+    let path = settings_path(window.app_handle())?;
+    preferences.desktop = Preferences::load(&path).unwrap_or_default().desktop;
+    preferences.save(&path)?;
     gate.invalidate();
     Ok(())
 }
@@ -333,7 +353,7 @@ pub async fn test_gemini_connection(window: WebviewWindow) -> Result<(), AiError
     provider.check_model(&key, &model).await
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "snake_case",
@@ -345,6 +365,28 @@ enum AnalysisImage {
 }
 
 impl AnalysisImage {
+    fn capture_id(self) -> Option<u32> {
+        match self {
+            Self::Synthetic => None,
+            Self::Capture { capture_session_id } => Some(capture_session_id),
+        }
+    }
+
+    fn history(self, captures: &Sessions, follow_up: bool) -> Result<Vec<Turn>, AiError> {
+        if !follow_up {
+            return Ok(Vec::new());
+        }
+        let id = self.capture_id().ok_or(AiError::NoConversation)?;
+        let history = &captures
+            .reviewed(id)
+            .map_err(|_| AiError::StaleCapture)?
+            .conversation;
+        if history.is_empty() {
+            return Err(AiError::NoConversation);
+        }
+        validate_context(history)?;
+        Ok(history.clone())
+    }
     fn reviewed_png(
         self,
         captures: &Sessions,
@@ -377,6 +419,9 @@ pub struct AnalysisRequest {
     target_language: Option<String>,
     image: AnalysisImage,
     approved: bool,
+    question: Option<String>,
+    #[serde(default)]
+    follow_up: bool,
 }
 
 #[tauri::command]
@@ -398,6 +443,13 @@ pub fn start_analysis(
         &app.state::<CaptureState>().lock().unwrap(),
         request.approved,
     )?;
+    let history = request.image.history(
+        &app.state::<CaptureState>().lock().unwrap(),
+        request.follow_up,
+    )?;
+    if request.follow_up && request.mode != Mode::Ask {
+        return Err(AiError::InvalidQuestion);
+    }
     let key = state.vault.lock().unwrap().read()?;
     let preferences = Preferences::load(&settings_path(app)?)?;
     let model = ModelId::parse(&preferences.model_id)?;
@@ -407,19 +459,29 @@ pub fn start_analysis(
     if matches!(request.mode, Mode::Translate) {
         validate_language(&language)?;
     }
+    let question = prompt(request.mode, &language, request.question.as_deref())?;
     let provider = state.provider.clone()?;
     let cancel = gate.begin(ticket)?;
+    let capture_id = request.image.capture_id();
+    if let Some(id) = capture_id {
+        if !request.follow_up {
+            if let Some(preview) = app.state::<CaptureState>().lock().unwrap().reviewed_mut(id) {
+                preview.conversation.clear();
+            }
+        }
+    }
     drop(gate);
     let task_app = app.clone();
     tauri::async_runtime::spawn(async move {
         let state = task_app.state::<GeminiSettings>();
+        let mut answer = String::new();
         let result = provider
             .stream(
                 AnalysisInput {
                     key: &key,
                     model: &model,
-                    mode: request.mode,
-                    language: &language,
+                    question: &question,
+                    history: &history,
                     png: &png,
                 },
                 &cancel,
@@ -428,6 +490,7 @@ pub fn start_analysis(
                     if gate.session_id != ticket.session_id || cancel.is_cancelled() {
                         return Err(AiError::Cancelled);
                     }
+                    answer.push_str(text);
                     channel
                         .send(AnalysisEvent {
                             ticket,
@@ -437,7 +500,21 @@ pub fn start_analysis(
                 },
             )
             .await;
-        let event = state.gate.lock().unwrap().finish(ticket, result);
+        let mut gate = state.gate.lock().unwrap();
+        let event = gate.finish(ticket, result);
+        if matches!(event, Some(AnalysisKind::Done)) && gate.session_id == ticket.session_id {
+            if let Some(id) = capture_id {
+                if let Some(preview) = task_app
+                    .state::<CaptureState>()
+                    .lock()
+                    .unwrap()
+                    .reviewed_mut(id)
+                {
+                    preview.conversation.push(Turn { question, answer });
+                }
+            }
+        }
+        drop(gate);
         if let Some(event) = event {
             let _ = channel.send(AnalysisEvent { ticket, event });
         }
@@ -497,7 +574,24 @@ mod tests {
             request().reviewed_png(&captures, false),
             Err(AiError::ConsentRequired)
         );
+        assert!(matches!(
+            request().history(&captures, true),
+            Err(AiError::NoConversation)
+        ));
+        captures.reviewed_mut(id).unwrap().conversation.push(Turn {
+            question: "Analyze".into(),
+            answer: "Answer".into(),
+        });
+        assert_eq!(
+            request().history(&captures, true).unwrap()[0].answer,
+            "Answer"
+        );
+        assert!(request().history(&captures, false).unwrap().is_empty());
         captures.begin().unwrap();
+        assert!(matches!(
+            request().history(&captures, true),
+            Err(AiError::StaleCapture)
+        ));
         assert_eq!(
             request().reviewed_png(&captures, true),
             Err(AiError::StaleCapture)
@@ -551,15 +645,38 @@ mod tests {
     }
 
     #[test]
-    fn preferences_persist_only_model_and_language_and_reject_unknown_fields() {
+    fn preferences_preserve_legacy_fields_persist_desktop_and_reject_unknown_fields() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("config/gemini-settings.json");
         let empty = Preferences::load(&path).unwrap();
         assert_eq!(empty.model_id, "");
         assert_eq!(empty.target_language, "en");
+        assert_eq!(empty.desktop.shortcut, crate::desktop::DEFAULT_SHORTCUT);
+        assert!(empty.desktop.pinned);
+        assert!(!empty.desktop.privacy_mode);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"modelId":"old","targetLanguage":"pl"}"#).unwrap();
+        let old = Preferences::load(&path).unwrap();
+        assert_eq!(old.desktop.last_mode, Mode::Explain);
+        assert!(!old.desktop.privacy_mode);
+        assert_eq!(old.target_language, "pl");
+        std::fs::write(
+            &path,
+            r#"{"modelId":"old","targetLanguage":"pl","desktop":{"lastMode":"bad"}}"#,
+        )
+        .unwrap();
+        let fallback = Preferences::load(&path).unwrap();
+        assert_eq!(fallback.model_id, "old");
+        assert_eq!(fallback.target_language, "pl");
+        assert_eq!(fallback.desktop.last_mode, Mode::Explain);
+        std::fs::write(&path, r#"{"modelId":"old","targetLanguage":"pl","desktop":{"shortcut":"S","windowSize":{"width":1,"height":1}}}"#).unwrap();
+        let fallback = Preferences::load(&path).unwrap();
+        assert_eq!(fallback.desktop.shortcut, crate::desktop::DEFAULT_SHORTCUT);
+        assert_eq!(fallback.desktop.window_size.width, 420);
         Preferences {
             model_id: "models/test-model".into(),
             target_language: "pt-BR".into(),
+            ..Preferences::default()
         }
         .save(&path)
         .unwrap();
@@ -569,10 +686,26 @@ mod tests {
         Preferences {
             model_id: "replacement".into(),
             target_language: "pl".into(),
+            desktop: crate::desktop::DesktopPreferences {
+                shortcut: "Ctrl+Shift+K".into(),
+                pinned: false,
+                privacy_mode: true,
+                last_mode: Mode::Ask,
+                window_size: crate::desktop::WindowSize {
+                    width: 500,
+                    height: 640,
+                },
+            },
         }
         .save(&path)
         .unwrap();
-        assert_eq!(Preferences::load(&path).unwrap().model_id, "replacement");
+        let saved = Preferences::load(&path).unwrap();
+        assert_eq!(saved.model_id, "replacement");
+        assert_eq!(saved.desktop.shortcut, "Ctrl+Shift+K");
+        assert!(!saved.desktop.pinned);
+        assert!(saved.desktop.privacy_mode);
+        assert_eq!(saved.desktop.last_mode, Mode::Ask);
+        assert_eq!(saved.desktop.window_size.width, 500);
         std::fs::write(
             &path,
             r#"{"modelId":"test","targetLanguage":"en","unexpected":true}"#,

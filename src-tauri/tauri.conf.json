@@ -13,12 +13,16 @@
     "windows": [
       {
         "label": "assistant",
+        "create": false,
         "title": "ScreenLens",
-        "width": 460,
+        "width": 420,
         "height": 520,
-        "minWidth": 360,
-        "minHeight": 355,
+        "minWidth": 340,
+        "minHeight": 320,
         "visible": false,
+        "focus": false,
+        "theme": "Dark",
+        "backgroundColor": [20, 23, 32, 255],
         "skipTaskbar": true,
         "alwaysOnTop": true,
         "center": true

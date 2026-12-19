@@ -3,5 +3,5 @@
   "identifier": "assistant",
   "description": "Allows the local assistant to review captures, manage Gemini settings, stream analysis, and copy text.",
   "windows": ["assistant"],
-  "permissions": ["allow-assistant-status", "allow-retry-shortcut", "allow-assistant-state", "allow-read-crop-preview", "allow-discard-capture", "allow-capture-again", "allow-gemini-settings", "allow-save-gemini-preferences", "allow-enter-gemini-key", "allow-remove-gemini-key", "allow-test-gemini-connection", "allow-start-analysis", "allow-cancel-analysis", "clipboard-manager:allow-write-text", "core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": ["allow-assistant-ready", "allow-assistant-status", "allow-retry-shortcut", "allow-set-capture-shortcut", "allow-set-pin", "allow-privacy-status", "allow-set-privacy-mode", "allow-save-analysis-choices", "allow-dismiss-assistant", "allow-assistant-state", "allow-read-crop-preview", "allow-discard-capture", "allow-capture-again", "allow-gemini-settings", "allow-save-gemini-preferences", "allow-enter-gemini-key", "allow-remove-gemini-key", "allow-test-gemini-connection", "allow-start-analysis", "allow-cancel-analysis", "clipboard-manager:allow-write-text", "core:event:allow-listen", "core:event:allow-unlisten"]
 }

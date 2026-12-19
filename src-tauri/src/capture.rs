@@ -1,3 +1,4 @@
+use crate::ai::Turn;
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder, RgbaImage};
 use serde::{Deserialize, Serialize};
 
@@ -128,6 +129,8 @@ pub struct PreviewMeta {
 pub struct Preview {
     pub meta: PreviewMeta,
     pub png: Vec<u8>,
+    pub conversation: Vec<Turn>,
+    pub screen_region: crate::desktop::Rect,
 }
 
 struct Selection {
@@ -162,6 +165,13 @@ impl CropJob {
                 height: crop.height,
             },
             png,
+            conversation: Vec::new(),
+            screen_region: crate::desktop::Rect {
+                x: i64::from(selection.display.x) + i64::from(crop.x),
+                y: i64::from(selection.display.y) + i64::from(crop.y),
+                width: i64::from(crop.width),
+                height: i64::from(crop.height),
+            },
         })
     }
 }
@@ -283,6 +293,13 @@ impl Sessions {
         self.preview()
             .filter(|preview| preview.meta.session_id == session_id)
             .ok_or(CaptureError::StaleSession)
+    }
+
+    pub fn reviewed_mut(&mut self, session_id: u32) -> Option<&mut Preview> {
+        match &mut self.stage {
+            Stage::Review(preview) if preview.meta.session_id == session_id => Some(preview),
+            _ => None,
+        }
     }
 
     pub fn discard(&mut self, expected: Option<u32>) {
