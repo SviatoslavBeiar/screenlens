@@ -193,6 +193,8 @@ enum Stage {
 #[derive(Default)]
 pub struct Sessions {
     last_id: u32,
+    pub translation: bool,
+    pub source_display: Option<Display>,
     stage: Stage,
     pub error: Option<CaptureError>,
 }
@@ -232,6 +234,8 @@ impl Sessions {
             return None;
         }
         self.last_id = self.last_id.wrapping_add(1);
+        self.translation = false;
+        self.source_display = None;
         self.stage = Stage::Preparing(self.last_id);
         self.error = None;
         Some(self.last_id)
@@ -250,6 +254,7 @@ impl Sessions {
         if frame.dimensions() != (display.width, display.height) {
             return Err(CaptureError::DisplayChanged);
         }
+        self.source_display = Some(display);
         self.stage = Stage::Selecting(Selection { id, display, frame });
         Ok(())
     }

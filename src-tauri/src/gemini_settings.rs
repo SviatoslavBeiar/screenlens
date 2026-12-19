@@ -482,6 +482,11 @@ pub fn start_analysis(
     };
     let mut gate = state.gate.lock().unwrap();
     gate.check(ticket)?;
+    if request.image.capture_id().is_some()
+        && app.state::<CaptureState>().lock().unwrap().translation
+    {
+        return Err(AiError::StaleCapture);
+    }
     let png = request.image.reviewed_png(
         &app.state::<CaptureState>().lock().unwrap(),
         request.approved,
@@ -624,6 +629,98 @@ pub fn start_analysis(
     Ok(())
 }
 
+fn approved_translation(
+    sessions: &Sessions,
+    id: u32,
+    approved: bool,
+) -> Result<&crate::capture::Preview, AiError> {
+    if !approved {
+        return Err(AiError::ConsentRequired);
+    }
+    if !sessions.translation {
+        return Err(AiError::StaleCapture);
+    }
+    sessions.reviewed(id).map_err(|_| AiError::StaleCapture)
+}
+
+#[tauri::command]
+pub async fn translate_region(
+    window: WebviewWindow,
+    session_id: u32,
+    request_id: u32,
+    capture_session_id: u32,
+    language: String,
+    approved: bool,
+) -> Result<(), AiError> {
+    permit(&window)?;
+    let app = window.app_handle();
+    let state = app.state::<GeminiSettings>();
+    let ticket = Ticket {
+        session_id,
+        request_id,
+    };
+    validate_language(&language)?;
+    let (png, region, display, cancel) = {
+        let mut gate = state.gate.lock().unwrap();
+        gate.check(ticket)?;
+        let sessions = app.state::<CaptureState>();
+        let sessions = sessions.lock().unwrap();
+        let preview = approved_translation(&sessions, capture_session_id, approved)?;
+        let png = preview.png.clone();
+        let region = preview.screen_region;
+        (
+            png,
+            region,
+            sessions.source_display.ok_or(AiError::StaleCapture)?,
+            gate.begin(ticket)?,
+        )
+    };
+    let result = async {
+        let blocks = crate::translation::detect(png, region, &cancel).await?;
+        let texts = blocks.iter().map(|b| b.text.clone()).collect::<Vec<_>>();
+        let preferences = Preferences::load(&settings_path(app)?)?;
+        let model = ModelId::parse(&preferences.model_id)?;
+        let key = state.vault.lock().unwrap().read()?;
+        let provider = state.provider.clone()?;
+        let response = provider
+            .translate_blocks(&key, &model, &language, &texts, &cancel)
+            .await?;
+        let translated = crate::translation::translated(blocks, &response)?;
+        if cancel.is_cancelled() {
+            return Err(AiError::Cancelled);
+        }
+        if !crate::capture_lifecycle::display_still_present(app, display) {
+            return Err(AiError::StaleCapture);
+        }
+        crate::translation::present(app, region, translated, &cancel).await
+    }
+    .await;
+    let outcome = {
+        let mut gate = state.gate.lock().unwrap();
+        let outcome = gate.finish(ticket, result);
+        if matches!(outcome, Some(AnalysisKind::Done)) {
+            app.state::<CaptureState>()
+                .lock()
+                .unwrap()
+                .discard(Some(capture_session_id));
+        }
+        outcome
+    };
+    match outcome {
+        Some(AnalysisKind::Done) => {
+            crate::capture_lifecycle::notify(app, ASSISTANT);
+            Ok(())
+        }
+        other => {
+            let _ = crate::translation::dismiss(app);
+            match other {
+                Some(AnalysisKind::Error { code }) => Err(code),
+                _ => Err(AiError::Cancelled),
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub fn cancel_analysis(
     window: WebviewWindow,
@@ -667,6 +764,20 @@ mod tests {
         let request = || AnalysisImage::Capture {
             capture_session_id: id,
         };
+        assert!(matches!(
+            approved_translation(&captures, id, true),
+            Err(AiError::StaleCapture)
+        ));
+        captures.translation = true;
+        assert!(matches!(
+            approved_translation(&captures, id, false),
+            Err(AiError::ConsentRequired)
+        ));
+        assert!(approved_translation(&captures, id, true).is_ok());
+        assert!(matches!(
+            approved_translation(&captures, id + 1, true),
+            Err(AiError::StaleCapture)
+        ));
         let reviewed = &captures.reviewed(id).unwrap().png;
         assert_eq!(
             request().reviewed_png(&captures, true).unwrap().as_ref(),
@@ -799,6 +910,7 @@ mod tests {
             target_language: "pl".into(),
             desktop: crate::desktop::DesktopPreferences {
                 shortcut: "Ctrl+Shift+K".into(),
+                translation_shortcut: "Ctrl+Alt+U".into(),
                 pinned: false,
                 privacy_mode: true,
                 last_mode: Mode::Ask,
@@ -818,6 +930,7 @@ mod tests {
         let saved = Preferences::load(&path).unwrap();
         assert_eq!(saved.model_id, "replacement");
         assert_eq!(saved.desktop.shortcut, "Ctrl+Shift+K");
+        assert_eq!(saved.desktop.translation_shortcut, "Ctrl+Alt+U");
         assert!(!saved.desktop.pinned);
         assert!(saved.desktop.privacy_mode);
         assert!(saved.history.enabled && saved.history.save_screenshots);

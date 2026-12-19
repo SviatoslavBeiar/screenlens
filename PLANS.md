@@ -43,7 +43,7 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 | Host | Windows x64, build `26300.10251` as reported by the OS registry. Desktop behavior remains to be verified on the planned Windows 10 and 11 test configurations. |
 | Available | Git `2.46.0.windows.1`, Node `26.13.1`, npm `11.20.0` via `npm.cmd`, and WebView2 Runtime `159.0.4402.55` registered. |
 | Missing for Phase 01 | `rustup`, `rustc`, and `cargo` were absent from PATH and the default Cargo bin directory. Visual Studio installations exist, but `vswhere` did not find the x64 MSVC component and the registered Windows SDK root lacked SDK libraries. Install or repair the Desktop development with C++ workload with x64 MSVC and a Windows SDK, then set stable `x86_64-pc-windows-msvc` and enable `rustfmt` and `clippy`. |
-| Later dependencies | Phase 03 live verification requires a user-provided Gemini API authorization key and a suitable configured model. Phase 07 needs an interactive mixed-DPI dual-display setup and access to Windows 10 and 11 test sessions. macOS hardware is deferred to Phase 11. |
+| Later dependencies | Phase 03 live verification requires a user-provided Gemini API authorization key and a suitable configured model. Phase 10 needs an interactive mixed-DPI dual-display setup and access to Windows 10 and 11 test sessions. macOS hardware is deferred to Phase 14. |
 
 ## Phase 01 — Project Foundation
 
@@ -131,13 +131,31 @@ The final overlay styling regression passed typecheck, 12 Vitest tests, Vite bui
 - [x] Add Settings history controls, configurable retention, search, paginated list, safe detail display, rename, delete, clear and explicit restoration. Restore context only within current bounds; history navigation alone sends no provider request.
 - [x] Pass common offline checks and user Windows verification of defaults, storage, restart, history management, restoration, deletion, Privacy Mode and startup/tray lifecycle. Preserve unresolved Phase 01–05 limitations.
 
-**Verification** — Windows common checks passed for dependency installation, TypeScript, Vitest (20 tests), Vite build, Rust formatting, Clippy, Rust tests (34 unit and 1 capability integration test) and Git whitespace checks. The database tests use isolated temporary SQLite fixtures; provider tests use offline fixtures. The user confirmed completion of Phase 06 manual Windows verification, reported that the functionality works, and approved the phase. The report did not itemize individual cases or specify the Windows build or display setup. The broader Phase 07 verification matrix and outstanding Phase 01–05 limitations remain open.
+**Verification** — Windows common checks passed for dependency installation, TypeScript, Vitest (20 tests), Vite build, Rust formatting, Clippy, Rust tests (34 unit and 1 capability integration test) and Git whitespace checks. The database tests use isolated temporary SQLite fixtures; provider tests use offline fixtures. The user confirmed completion of Phase 06 manual Windows verification, reported that the functionality works, and approved the phase. The report did not itemize individual cases or specify the Windows build or display setup. The broader Phase 10 verification matrix and outstanding Phase 01–05 limitations remain open.
 
 **Privacy** — SQLite storage is unencrypted. Conversation history and screenshot storage are separate opt-ins, both disabled by default. Local database and SQLite sidecar files are excluded from Git.
 
-## Phase 07 — Proof of Concept Verification & Executable Build
+## Phase 08 — Static Translation Overlay
 
-**Status** — Pending. **Depends on** — Phases 01–06 and interactive Windows test setups.
+**Status** — Implemented on the approved Phase 06 baseline. Manually verified and approved for the Windows PoC. The overlay stays fixed until dismissed and sends only recognized text with paragraph IDs after explicit consent. The former Phase 07 verification milestone moved to Phase 10 by user direction.
+
+- [x] Reuse neon capture with a dedicated action and configurable shortcut. Require explicit review before local multilingual OCR and one text-only Gemini request.
+- [x] Group related lines, sample local colors, infer alignment, validate paragraph IDs, clip translated blocks to the selected region, support cancellation and dismiss the separate lazy window before recapture.
+- [ ] User Windows verification with synthetic English text and Ukrainian target (`uk`). Check silent startup, tray, assistant and shortcut activation, placement, multiline overflow, light and dark backgrounds, display scaling, dismissal, cancellation, repeat use, shortcut conflicts, previous modes, history, Pin, Privacy Mode and clean Quit.
+
+**Manual evidence** — The user verified German-to-English translation again with adaptive backgrounds and paragraph grouping. Their screenshots showed spurious edge fragments, left-aligned text on a centered card and excessive background coverage. The user confirmed improved heading styling and centering, then reported undersized text, a detached final sentence and visible line masks. The user approved the revised overlay after manual Windows verification. The broader checklist above remains open where individual results were not reported.
+
+**OCR evaluation** — Installed the official tessdata_fast 4.1.0 German, Polish and Ukrainian models alongside English. On one in-memory synthetic four-line sample, English alone misread diacritics and Cyrillic. English-first multilingual OCR missed Polish accents. Ukrainian → Polish → German → English matched all four sample lines. This small sample does not establish general accuracy.
+
+**Automated checks** — Clean npm install, TypeScript, 27 Vitest tests, Vite build, rustfmt, Clippy, 46 Rust unit tests and one permissions integration test passed. Git whitespace checks passed. The local Tesseract 5.4.0 smoke test with all four recognition languages passed separately with `cargo test --locked --manifest-path src-tauri/Cargo.toml synthetic_ocr_via_pipes -- --ignored`. Provider checks used loopback fixtures. The final polish used offline fixtures. Multi-monitor and mixed DPI remain unverified.
+
+## Phase 09 — Visual AI Annotations
+
+**Status** — Pending. **Depends on** — Phase 08 approval. Scope and acceptance criteria await separate approval.
+
+## Phase 10 — Proof of Concept Verification & Executable Build
+
+**Status** — Pending. **Depends on** — Phases 01–06, 08 and 09 and interactive Windows test setups.
 
 - [ ] Run the common checks and build a local executable. Confirm CI on Windows x64 and record the actual runner and local OS builds. Run the executable outside the dev server.
 - [ ] Verify shortcut from a browser, editor, and PDF viewer, tray recovery and quit, overlay exclusion, 100% and mixed 125%/150% DPI, a secondary display left or above primary, and repeated sessions. Check cancel before and after sending, bad key, blocked capture, simulated quota and offline, and three-mode live streaming with synthetic content.
@@ -166,8 +184,8 @@ Phase 01 defines `typecheck` as a no-emit TypeScript check and `test` as a singl
 
 | Milestone | Scope and exit criterion |
 | --- | --- |
-| Phase 08 — Advanced AI Features & Custom Prompts | Evaluate OCR and reusable prompts with explicit consent and cancellation. |
-| Phase 09 — Additional AI Providers | Verify each new provider separately against the provider and security contracts. |
-| Phase 10 — Production Hardening | Validate OS support floors, capture reliability, secure defaults, accessibility and recovery. Verify targeted failures and review provider terms for the intended audience. |
-| Phase 11 — macOS Compatibility | Verify capture permissions and denial, Retina and multiple displays, overlay behavior, global shortcut and Keychain on real hardware. Record OS and architecture coverage. |
-| Phase 12 — Packaging & Release | Build and test installers and signed binaries. Validate signing and notarization for verified macOS targets. Approve supported platform matrix, provider terms, privacy copy, release and rollback process, and any update mechanism before publication. |
+| Phase 11 — Advanced AI Features & Custom Prompts | Evaluate OCR and reusable prompts with explicit consent and cancellation. |
+| Phase 12 — Additional AI Providers | Verify each new provider separately against the provider and security contracts. |
+| Phase 13 — Production Hardening | Validate OS support floors, capture reliability, secure defaults, accessibility and recovery. Verify targeted failures and review provider terms for the intended audience. |
+| Phase 14 — macOS Compatibility | Verify capture permissions and denial, Retina and multiple displays, overlay behavior, global shortcut and Keychain on real hardware. Record OS and architecture coverage. |
+| Phase 15 — Packaging & Release | Build and test installers and signed binaries. Validate signing and notarization for verified macOS targets. Approve supported platform matrix, provider terms, privacy copy, release and rollback process, and any update mechanism before publication. |

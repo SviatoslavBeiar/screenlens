@@ -7,14 +7,14 @@ export type ShortcutStatus = {
   error?: string | null
 }
 
-export function readShortcutStatus() {
-  return invoke<ShortcutStatus>("assistant_status")
+export function readShortcutStatus(translation = false) {
+  return invoke<ShortcutStatus>("assistant_status", { translation })
 }
 
 export function retryShortcut() {
   return invoke<ShortcutStatus>("retry_shortcut")
 }
-export const setCaptureShortcut = (shortcut: string) => invoke<ShortcutStatus>("set_capture_shortcut", { shortcut })
+export const setCaptureShortcut = (shortcut: string, translation = false) => invoke<ShortcutStatus>("set_capture_shortcut", { shortcut, translation })
 export const setPin = (pinned: boolean) => invoke<void>("set_pin", { pinned })
 export type PrivacyStatus = {
   state: "off" | "excluded" | "monitor_only" | "unknown" | "unsupported"

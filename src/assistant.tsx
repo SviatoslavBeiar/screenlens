@@ -1,10 +1,10 @@
-import { Aperture, CircleAlert, Eye, EyeOff, History, Keyboard, Pin, PinOff, Settings } from "lucide-react"
+import { Aperture, Languages, CircleAlert, Eye, EyeOff, History, Keyboard, Pin, PinOff, Settings } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { dismissAssistant, readPrivacyStatus, readShortcutStatus, retryShortcut, setPin, setPrivacyMode, signalAssistantReady, type PrivacyStatus, type ShortcutStatus } from "@/assistant-ipc"
 import { Button } from "@/components/ui/button"
 import { CapturePreview } from "@/capture-preview"
 import { onDismissGeminiSettings, onOpenGeminiSettings, readGeminiSettings, geminiError } from "@/gemini-ipc"
-import { captureAgain } from "@/capture-ipc"
+import { captureAgain, captureTranslation, captureErrorMessage } from "@/capture-ipc"
 import { GeminiSettings } from "@/gemini-settings"
 import { HistoryView } from "@/history-view"
 
@@ -192,7 +192,7 @@ export function Assistant() {
         <div className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
           <Aperture aria-hidden="true" size={19} />
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 truncate">
           <h1 className="text-base font-semibold tracking-tight">ScreenLens</h1>
         </div>
         <Button type="button" variant={pinned ? "default" : "outline"} className="ml-auto size-8 p-0" aria-label="Always on top" aria-pressed={pinned}
@@ -200,6 +200,8 @@ export function Assistant() {
           {pinned ? <Pin size={16} /> : <PinOff size={16} />}
         </Button>
         <PrivacyToggle privacy={privacy} pending={privacyPending} toggle={() => void togglePrivacy()} compact />
+        <Button type="button" variant="outline" className="size-8 p-0" title="Translate Overlay" aria-label="Translate Overlay" disabled={analyzing}
+          onClick={() => { setActionError(""); void captureTranslation().catch(cause => setActionError(captureErrorMessage(cause))) }}><Languages size={16} /></Button>
         <Button type="button" variant="outline" className="size-8 p-0" aria-label="History" title="History" disabled={analyzing} onClick={() => setHistoryOpen(true)}><History size={16} /></Button>
         <Button type="button" variant="outline" className="size-8 p-0" aria-label="Settings" title="Settings" disabled={analyzing} onClick={() => setSettings(true)}><Settings size={16} /></Button>
       </header>}

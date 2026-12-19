@@ -1,0 +1,12 @@
+{
+  "identifier": "translation",
+  "description": "Read and dismiss the current static translation only.",
+  "windows": [
+    "translation"
+  ],
+  "permissions": [
+    "allow-translation-layout",
+    "allow-translation-ready",
+    "allow-close-translation"
+  ]
+}
