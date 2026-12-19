@@ -43,7 +43,7 @@ Use the standard Tauri frontend plus one Rust crate. Add individual modules as t
 | Host | Windows x64, build `26300.10251` as reported by the OS registry. Desktop behavior remains to be verified on the planned Windows 10 and 11 test configurations. |
 | Available | Git `2.46.0.windows.1`, Node `26.13.1`, npm `11.20.0` via `npm.cmd`, and WebView2 Runtime `159.0.4402.55` registered. |
 | Missing for Phase 01 | `rustup`, `rustc`, and `cargo` were absent from PATH and the default Cargo bin directory. Visual Studio installations exist, but `vswhere` did not find the x64 MSVC component and the registered Windows SDK root lacked SDK libraries. Install or repair the Desktop development with C++ workload with x64 MSVC and a Windows SDK, then set stable `x86_64-pc-windows-msvc` and enable `rustfmt` and `clippy`. |
-| Later dependencies | Phase 03 live verification requires a user-provided Gemini API authorization key and a suitable configured model. Phase 06 needs an interactive mixed-DPI dual-display setup and access to Windows 10 and 11 test sessions. macOS hardware is deferred to Phase 11. |
+| Later dependencies | Phase 03 live verification requires a user-provided Gemini API authorization key and a suitable configured model. Phase 07 needs an interactive mixed-DPI dual-display setup and access to Windows 10 and 11 test sessions. macOS hardware is deferred to Phase 11. |
 
 ## Phase 01 — Project Foundation
 
@@ -122,14 +122,28 @@ The final overlay styling regression passed typecheck, 12 Vitest tests, Vite bui
 
 **Startup window lifecycle** — The user confirmed that the first background/readiness fix did not resolve a white window that persisted until capture or tray Settings, even after frontend readiness. Normal close controls could not dismiss it. Win32 enumeration after user interaction showed a single responsive process with both assistant and overlay HWNDs hidden. Compared with approved commit `6291654`, Privacy Mode added a display-affinity mutation to the already-created hidden assistant during startup. The exact original compositor failure remains unconfirmed. The revised lifecycle creates the assistant only when requested, with saved size, pin and content protection supplied at creation. Native creation runs outside synchronous event handlers; presentation waits for both window creation and React readiness. Capture accepts an absent assistant and queues its crop placement for first presentation. Typecheck, Vite build, 16 Vitest and 28 Rust tests passed, including lazy creation, duplicate-request prevention and readiness ordering; rustfmt, Clippy and whitespace checks passed. A corrected dev startup registered the shortcut and logged `assistant created: false`; native enumeration confirmed no assistant HWND, only the hidden selection overlay and native helper windows. The diagnostic was stopped from the terminal and no ScreenLens or Vite process remained. The user confirmed PASS for startup without a blank window, Settings and Capture as first interaction, Privacy Mode enabled and disabled, and existing functionality. The report did not separately itemize tray Quit or display configurations.
 
-## Phase 06 — Proof of Concept Verification
+## Phase 06 — SQLite, History & Local Persistence
 
-**Status** — Pending. **Depends on** — Phases 01–05 and interactive Windows test setups.
+**Status** — Complete and approved for the Windows PoC after user verification. **Depends on** — Phase 05.
+
+- [x] Implement bundled SQLite in Rust, in the OS local app data directory, with versioned transactional migrations, foreign keys, bounded queries and off-thread operations.
+- [x] Save only successful completed turns with explicit history consent. Make screenshots separately opt-in, store bounded PNGs with cascading deletion, and retain ordered follow-ups. Prevent duplicate completion and deleted-history resurrection.
+- [x] Add Settings history controls, configurable retention, search, paginated list, safe detail display, rename, delete, clear and explicit restoration. Restore context only within current bounds; history navigation alone sends no provider request.
+- [x] Pass common offline checks and user Windows verification of defaults, storage, restart, history management, restoration, deletion, Privacy Mode and startup/tray lifecycle. Preserve unresolved Phase 01–05 limitations.
+
+**Verification** — Windows common checks passed for dependency installation, TypeScript, Vitest (20 tests), Vite build, Rust formatting, Clippy, Rust tests (34 unit and 1 capability integration test) and Git whitespace checks. The database tests use isolated temporary SQLite fixtures; provider tests use offline fixtures. The user confirmed completion of Phase 06 manual Windows verification, reported that the functionality works, and approved the phase. The report did not itemize individual cases or specify the Windows build or display setup. The broader Phase 07 verification matrix and outstanding Phase 01–05 limitations remain open.
+
+**Privacy** — SQLite storage is unencrypted. Conversation history and screenshot storage are separate opt-ins, both disabled by default. Local database and SQLite sidecar files are excluded from Git.
+
+## Phase 07 — Proof of Concept Verification & Executable Build
+
+**Status** — Pending. **Depends on** — Phases 01–06 and interactive Windows test setups.
 
 - [ ] Run the common checks and build a local executable. Confirm CI on Windows x64 and record the actual runner and local OS builds. Run the executable outside the dev server.
 - [ ] Verify shortcut from a browser, editor, and PDF viewer, tray recovery and quit, overlay exclusion, 100% and mixed 125%/150% DPI, a secondary display left or above primary, and repeated sessions. Check cancel before and after sending, bad key, blocked capture, simulated quota and offline, and three-mode live streaming with synthetic content.
 - [ ] Verify no screenshot files or app logs with sensitive content appear, the key is held by the native vault, and only the intended crop and prompt go to Gemini after approval in the UI. Record checks per Windows version and mark unavailable setups unverified. Complete the milestone when the Windows matrix and PoC flow pass.
 - [ ] Include Ask, follow-up, preference restoration and configured shortcuts in the end-to-end verification.
+- [ ] Repeat the privacy and screenshot-file checks with history disabled, then verify explicitly enabled SQLite storage, retention, restoration and deletion behavior.
 
 **Verification** — Common checks, `npm.cmd run tauri build -- --no-bundle`, and the documented manual matrix on Windows 10 and 11.
 
@@ -152,7 +166,6 @@ Phase 01 defines `typecheck` as a no-emit TypeScript check and `test` as a singl
 
 | Milestone | Scope and exit criterion |
 | --- | --- |
-| Phase 07 — SQLite, History & Local Persistence | Introduce SQLite for opt-in history after defining migrations, retention, deletion and screenshot policy. Verify data deletion and upgrade behavior. |
 | Phase 08 — Advanced AI Features & Custom Prompts | Evaluate OCR and reusable prompts with explicit consent and cancellation. |
 | Phase 09 — Additional AI Providers | Verify each new provider separately against the provider and security contracts. |
 | Phase 10 — Production Hardening | Validate OS support floors, capture reliability, secure defaults, accessibility and recovery. Verify targeted failures and review provider terms for the intended audience. |

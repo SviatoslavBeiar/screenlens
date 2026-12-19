@@ -5,7 +5,7 @@ export type Point = { x: number; y: number }
 export type DragEndpoints = { start: Point; end: Point }
 export type PreviewMeta = { sessionId: number; width: number; height: number }
 export type SelectionContext = PreviewMeta & { scale: number }
-export type AssistantCapture = { preview: PreviewMeta | null; error: string | null }
+export type AssistantCapture = { preview: PreviewMeta | null; error: string | null; restored?: { question: string; answer: string }[] | null }
 
 export const readCapture = () => invoke<AssistantCapture>("assistant_state")
 export const readSelection = () => invoke<SelectionContext | null>("selection_context")

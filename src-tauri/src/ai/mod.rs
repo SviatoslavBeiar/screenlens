@@ -50,7 +50,7 @@ pub const MAX_QUESTION: usize = 2000;
 pub const MAX_TURNS: usize = 6;
 pub const MAX_CONTEXT: usize = 256 * 1024;
 
-#[derive(Clone)]
+#[derive(Clone, Serialize)]
 pub struct Turn {
     pub question: String,
     pub answer: String,

@@ -78,6 +78,18 @@ function installStream() {
   return streams
 }
 
+test("restored conversation stays offline until explicit follow-up", async () => {
+  vi.mocked(readCapture).mockResolvedValue({ preview, error: null, restored: [{ question: "Stored question", answer: "Stored answer" }] })
+  installStream()
+  await openCapture()
+  expect(screen.getByText("Stored answer")).toBeTruthy()
+  expect(screen.getByText("Saved screenshot")).toBeTruthy()
+  expect(startAnalysis).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText(/Follow-up question/), { target: { value: "Continue the explanation" } })
+  fireEvent.click(screen.getByRole("button", { name: "Send follow-up to Gemini" }))
+  await waitFor(() => expect(startAnalysis).toHaveBeenCalledWith(ticket, { kind: "capture", captureSessionId: 4 }, "ask", undefined, expect.any(Function), { question: "Continue the explanation", followUp: true }))
+})
+
 test("reviews the matching crop and sends the selected language only after consent", async () => {
   const streams = installStream()
   const send = await openCapture()

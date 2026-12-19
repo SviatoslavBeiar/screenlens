@@ -4,7 +4,7 @@
 - Preserve existing work. Obtain approval before installing dependencies or starting the next phase.
 - Keep the app local-first. Rust owns native operations, capture and image processing, credentials, and provider calls. React owns presentation and interaction through typed, narrowly scoped Tauri IPC.
 - Keep platform adapters small. Treat macOS compatibility as pending platform verification.
-- Keep secrets out of webviews, config files, logs, fixtures, and Git. Store credentials in the OS vault. Keep screenshots in memory and require explicit consent before provider upload. Respect OS capture restrictions.
+- Keep secrets out of webviews, config files, logs, fixtures, and Git. Store credentials in the OS vault. History and screenshots are local opt-ins, with screenshot storage separately disabled by default. Require explicit consent before provider upload. Respect OS capture restrictions.
 - Treat captured content and model output as untrusted. Render Markdown safely and require explicit user control over any external action.
 - Follow upstream docs for dependency decisions.
 
