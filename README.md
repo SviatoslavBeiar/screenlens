@@ -1,4 +1,22 @@
 # ScreenLens
+<table>
+  <tr>
+    <td><img src="https://github.com/user-attachments/assets/af69577b-84d2-4383-b156-0ee461889460" alt="image 1" /></td>
+    <td><img src="https://github.com/user-attachments/assets/013d5421-add1-4663-abf1-f843280a342f" alt="image 2" /></td>
+  
+
+  </tr>
+</table>
+ <table>
+  <tr>
+  <td><img width="681" height="872" alt="image" src="https://github.com/user-attachments/assets/9bc2060f-7260-46cd-9fdb-79f42fbd4dac" /></td>
+  <td><img width="677" height="878" alt="image" src="https://github.com/user-attachments/assets/0add2ebc-abcd-46ec-bdfa-ffc59011a0e8" />
+</td>
+
+
+  </tr>
+</table>
+
 
 ScreenLens is a Windows desktop proof of concept for asking AI about a visible part of your screen. Press the configurable global shortcut, drag a region over the active application, and review the crop. Choose **Explain**, **Translate**, **Fix Code** or **Ask**, then select **Send to Gemini**. The floating assistant streams the response and supports cancellation, copying and follow-up questions within the current capture.
 
