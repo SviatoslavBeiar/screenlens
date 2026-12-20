@@ -12,6 +12,7 @@ fn assistant_and_overlay_have_separate_local_permissions() {
     assert_eq!(
         assistant["permissions"],
         json!([
+            "allow-capture-smart",
             "allow-capture-translation",
             "allow-translate-region",
             "allow-assistant-ready",
@@ -63,10 +64,41 @@ fn assistant_and_overlay_have_separate_local_permissions() {
     assert!(overlay.get("remote").is_none());
     assert_eq!(
         config["app"]["security"]["capabilities"],
-        json!(["assistant", "overlay", "translation"])
+        json!(["assistant", "overlay", "translation", "smart", "marks"])
     );
     let windows = config["app"]["windows"].as_array().unwrap();
-    assert_eq!(windows.len(), 3);
+    assert_eq!(windows.len(), 5);
+    let smart: Value = serde_json::from_str(include_str!("../capabilities/smart.json")).unwrap();
+    assert_eq!(smart["windows"], json!(["smart"]));
+    assert_eq!(
+        smart["permissions"],
+        json!([
+            "allow-translation-layout",
+            "allow-translation-ready",
+            "allow-close-translation",
+            "allow-update-panel",
+            "allow-smart-action",
+            "allow-cancel-smart-action",
+            "clipboard-manager:allow-write-text"
+        ])
+    );
+    let marks: Value = serde_json::from_str(include_str!("../capabilities/marks.json")).unwrap();
+    assert_eq!(marks["windows"], json!(["marks"]));
+    assert_eq!(
+        marks["permissions"],
+        json!([
+            "allow-marks-layout",
+            "allow-translation-ready",
+            "allow-close-translation",
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+        ])
+    );
+    for field in ["create", "visible", "focusable"] {
+        assert_eq!(windows[4][field], false);
+    }
+    assert_eq!(windows[3]["create"], false);
+    assert_eq!(windows[3]["visible"], false);
     assert_eq!(windows[2]["create"], false);
     assert_eq!(windows[2]["visible"], false);
     assert_eq!(windows[2]["transparent"], true);

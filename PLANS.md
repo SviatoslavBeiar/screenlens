@@ -149,9 +149,18 @@ The final overlay styling regression passed typecheck, 12 Vitest tests, Vite bui
 
 **Automated checks** — Clean npm install, TypeScript, 27 Vitest tests, Vite build, rustfmt, Clippy, 46 Rust unit tests and one permissions integration test passed. Git whitespace checks passed. The local Tesseract 5.4.0 smoke test with all four recognition languages passed separately with `cargo test --locked --manifest-path src-tauri/Cargo.toml synthetic_ocr_via_pipes -- --ignored`. Provider checks used loopback fixtures. The final polish used offline fixtures. Multi-monitor and mixed DPI remain unverified.
 
-## Phase 09 — Visual AI Annotations
+## Phase 09 — Smart AI Overlay (Visual AI Annotations and Smart Actions)
 
-**Status** — Pending. **Depends on** — Phase 08 approval. Scope and acceptance criteria await separate approval.
+**Status** — Implemented on the approved Phase 08 merge (f9597a0, PR #7, Windows checks passed). Approved for the Windows PoC after manual testing.
+
+- [x] Add tray, assistant and configurable Ctrl+Alt+Shift+A activation, reviewed image consent, local OCR context, structured Gemini validation and a lazy, static annotation window.
+- [x] Support code, multiple-choice questions, errors and logs, and general content. Keep copying local and require separate confirmation for each AI action. Cancel on dismissal and exclude Smart Overlay data from history.
+- [x] Separate the click-through annotation surface from the movable panel. Fit the panel to the monitor work area and update the active connector on drag, collapse and selection.
+- [ ] Verify silent startup, all launch paths, shortcut conflicts and reset, representative content including ambiguous questions, card placement on light and dark surfaces at different positions and scales, and explicit consent. Check cancellation, Escape, close, recapture, translation, assistant modes, history, Privacy Mode and clean tray Quit. Record OS build and display setup. Multi-monitor and mixed DPI remain unverified.
+
+**Manual evidence** — The user verified programming code and multiple-choice analysis on Windows. The supplied examples show numbered highlights linked to a separate right-hand panel on dark and light backgrounds. Individual results for drag limits, click-through behavior, joint dismissal and the broader checklist above were not reported.
+
+**Offline checks** — Clean npm install, TypeScript, 34 Vitest tests, Vite build, rustfmt, Clippy, 52 Rust unit tests, one permissions integration test, the separately run local Tesseract smoke test and Git whitespace checks passed. No live Gemini calls or interactive Windows tests by Codex.
 
 ## Phase 10 — Proof of Concept Verification & Executable Build
 

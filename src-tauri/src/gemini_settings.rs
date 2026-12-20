@@ -1,3 +1,4 @@
+use crate::capture::Intent;
 use std::{
     borrow::Cow,
     fs::File,
@@ -483,7 +484,7 @@ pub fn start_analysis(
     let mut gate = state.gate.lock().unwrap();
     gate.check(ticket)?;
     if request.image.capture_id().is_some()
-        && app.state::<CaptureState>().lock().unwrap().translation
+        && app.state::<CaptureState>().lock().unwrap().intent != Intent::Capture
     {
         return Err(AiError::StaleCapture);
     }
@@ -629,7 +630,22 @@ pub fn start_analysis(
     Ok(())
 }
 
-fn approved_translation(
+pub async fn overlay_request(
+    app: &AppHandle,
+    body: serde_json::Value,
+    png: Option<&[u8]>,
+    cancel: &CancellationToken,
+) -> Result<String, AiError> {
+    let state = app.state::<GeminiSettings>();
+    let model = ModelId::parse(&Preferences::load(&settings_path(app)?)?.model_id)?;
+    let key = state.vault.lock().unwrap().read()?;
+    state
+        .provider
+        .clone()?
+        .structured(&key, &model, body, png, cancel)
+        .await
+}
+fn approved_overlay(
     sessions: &Sessions,
     id: u32,
     approved: bool,
@@ -637,7 +653,7 @@ fn approved_translation(
     if !approved {
         return Err(AiError::ConsentRequired);
     }
-    if !sessions.translation {
+    if sessions.intent == Intent::Capture {
         return Err(AiError::StaleCapture);
     }
     sessions.reviewed(id).map_err(|_| AiError::StaleCapture)
@@ -650,6 +666,7 @@ pub async fn translate_region(
     request_id: u32,
     capture_session_id: u32,
     language: String,
+    smart: Option<bool>,
     approved: bool,
 ) -> Result<(), AiError> {
     permit(&window)?;
@@ -659,13 +676,19 @@ pub async fn translate_region(
         session_id,
         request_id,
     };
-    validate_language(&language)?;
+    let smart = smart.unwrap_or(false);
+    if !smart {
+        validate_language(&language)?;
+    }
     let (png, region, display, cancel) = {
         let mut gate = state.gate.lock().unwrap();
         gate.check(ticket)?;
         let sessions = app.state::<CaptureState>();
         let sessions = sessions.lock().unwrap();
-        let preview = approved_translation(&sessions, capture_session_id, approved)?;
+        let preview = approved_overlay(&sessions, capture_session_id, approved)?;
+        if smart != (sessions.intent == Intent::Smart) {
+            return Err(AiError::ConsentRequired);
+        }
         let png = preview.png.clone();
         let region = preview.screen_region;
         (
@@ -676,7 +699,20 @@ pub async fn translate_region(
         )
     };
     let result = async {
-        let blocks = crate::translation::detect(png, region, &cancel).await?;
+        let detected = crate::translation::detect(png.clone(), region, &cancel).await;
+        let blocks = match detected {
+            Err(AiError::NoText | AiError::OcrUnavailable | AiError::OcrLimit) if smart => vec![],
+            other => other?,
+        };
+        if smart {
+            let body = crate::smart::request(&blocks, region.width, region.height);
+            let raw = overlay_request(app, body, Some(&png), &cancel).await?;
+            let data = crate::smart::Analysis::parse(&raw, &blocks, region.width, region.height)?;
+            if !crate::capture_lifecycle::display_still_present(app, display) {
+                return Err(AiError::StaleCapture);
+            }
+            return crate::translation::present(app, region, vec![], Some(data), &cancel).await;
+        }
         let texts = blocks.iter().map(|b| b.text.clone()).collect::<Vec<_>>();
         let preferences = Preferences::load(&settings_path(app)?)?;
         let model = ModelId::parse(&preferences.model_id)?;
@@ -692,7 +728,7 @@ pub async fn translate_region(
         if !crate::capture_lifecycle::display_still_present(app, display) {
             return Err(AiError::StaleCapture);
         }
-        crate::translation::present(app, region, translated, &cancel).await
+        crate::translation::present(app, region, translated, None, &cancel).await
     }
     .await;
     let outcome = {
@@ -765,17 +801,22 @@ mod tests {
             capture_session_id: id,
         };
         assert!(matches!(
-            approved_translation(&captures, id, true),
+            approved_overlay(&captures, id, true),
             Err(AiError::StaleCapture)
         ));
-        captures.translation = true;
+        captures.intent = Intent::Smart;
         assert!(matches!(
-            approved_translation(&captures, id, false),
+            approved_overlay(&captures, id, false),
             Err(AiError::ConsentRequired)
         ));
-        assert!(approved_translation(&captures, id, true).is_ok());
+        captures.intent = Intent::Translation;
         assert!(matches!(
-            approved_translation(&captures, id + 1, true),
+            approved_overlay(&captures, id, false),
+            Err(AiError::ConsentRequired)
+        ));
+        assert!(approved_overlay(&captures, id, true).is_ok());
+        assert!(matches!(
+            approved_overlay(&captures, id + 1, true),
             Err(AiError::StaleCapture)
         ));
         let reviewed = &captures.reviewed(id).unwrap().png;
@@ -910,6 +951,7 @@ mod tests {
             target_language: "pl".into(),
             desktop: crate::desktop::DesktopPreferences {
                 shortcut: "Ctrl+Shift+K".into(),
+                smart_shortcut: "Ctrl+Alt+J".into(),
                 translation_shortcut: "Ctrl+Alt+U".into(),
                 pinned: false,
                 privacy_mode: true,
@@ -930,6 +972,7 @@ mod tests {
         let saved = Preferences::load(&path).unwrap();
         assert_eq!(saved.model_id, "replacement");
         assert_eq!(saved.desktop.shortcut, "Ctrl+Shift+K");
+        assert_eq!(saved.desktop.smart_shortcut, "Ctrl+Alt+J");
         assert_eq!(saved.desktop.translation_shortcut, "Ctrl+Alt+U");
         assert!(!saved.desktop.pinned);
         assert!(saved.desktop.privacy_mode);

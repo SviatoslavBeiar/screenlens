@@ -1,10 +1,10 @@
-import { Aperture, Languages, CircleAlert, Eye, EyeOff, History, Keyboard, Pin, PinOff, Settings } from "lucide-react"
+import { Aperture, ScanSearch, Languages, CircleAlert, Eye, EyeOff, History, Keyboard, Pin, PinOff, Settings } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { dismissAssistant, readPrivacyStatus, readShortcutStatus, retryShortcut, setPin, setPrivacyMode, signalAssistantReady, type PrivacyStatus, type ShortcutStatus } from "@/assistant-ipc"
 import { Button } from "@/components/ui/button"
 import { CapturePreview } from "@/capture-preview"
 import { onDismissGeminiSettings, onOpenGeminiSettings, readGeminiSettings, geminiError } from "@/gemini-ipc"
-import { captureAgain, captureTranslation, captureErrorMessage } from "@/capture-ipc"
+import { captureAgain, captureSmart, captureTranslation, captureErrorMessage } from "@/capture-ipc"
 import { GeminiSettings } from "@/gemini-settings"
 import { HistoryView } from "@/history-view"
 
@@ -202,6 +202,8 @@ export function Assistant() {
         <PrivacyToggle privacy={privacy} pending={privacyPending} toggle={() => void togglePrivacy()} compact />
         <Button type="button" variant="outline" className="size-8 p-0" title="Translate Overlay" aria-label="Translate Overlay" disabled={analyzing}
           onClick={() => { setActionError(""); void captureTranslation().catch(cause => setActionError(captureErrorMessage(cause))) }}><Languages size={16} /></Button>
+        <Button type="button" variant="outline" className="size-8 p-0" title="Smart AI Overlay" aria-label="Smart AI Overlay" disabled={analyzing}
+          onClick={() => { setActionError(""); void captureSmart().catch(cause => setActionError(captureErrorMessage(cause))) }}><ScanSearch size={16} /></Button>
         <Button type="button" variant="outline" className="size-8 p-0" aria-label="History" title="History" disabled={analyzing} onClick={() => setHistoryOpen(true)}><History size={16} /></Button>
         <Button type="button" variant="outline" className="size-8 p-0" aria-label="Settings" title="Settings" disabled={analyzing} onClick={() => setSettings(true)}><Settings size={16} /></Button>
       </header>}

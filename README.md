@@ -32,9 +32,31 @@ Windows requires Tesseract at `%ProgramFiles%\Tesseract-OCR\tesseract.exe`. Inst
 
 The existing **Translate** mode continues to use the reviewed image directly.
 
+## Smart AI Overlay
+
+Press **Ctrl+Alt+Shift+A** or choose **Smart AI Overlay** in the assistant or tray. Change or reset the shortcut in Settings. Select the content you want to analyze. Review the crop before choosing **Analyze image with Gemini**. This sends the image and available local OCR context to Google Gemini once. Smart Overlay skips history, even when enabled.
+
+Gemini automatically classifies the selection as code, a quiz, logs or general content. Select a numbered annotation to inspect the finding and its contextual actions. Red indicates errors, amber warnings or uncertainty, green supported suggestions and cyan information. The panel opens outside the selection when space permits. Drag its header to reposition it or collapse it to keep just the controls. The connector arrow follows the panel as you drag it and points to the selected annotation. The drawing layer passes clicks to the application underneath. The overlay stays fixed until dismissed with **Esc** while the panel has focus or **×**. Recapture after scrolling or moving the source.
+
+Copying text is local. Review generated fixes and commands before using them. ScreenLens never runs them or submits answers. Each **Ask Gemini** action needs a separate **Send to Gemini** confirmation and shares the summary and selected finding without resending the image. Limited context can produce incomplete results. Both Smart windows request the saved Privacy Mode setting, which cannot guarantee exclusion from all capture tools or protect the underlying app.
+
+### Code analysis
+
+ScreenLens flags two potential errors in a Java loop. The panel explains why starting the index at 1 skips the first element and suggests `int count = 0;`. **Copy fix** copies the correction without editing the source.
+
+![Two numbered Java code errors with an arrow to the initial index and a suggested correction in the panel on the right](docs/images/smart-overlay-code.webp)
+
+### Educational questions
+
+ScreenLens highlights the predicted answer and explains why “Good evening” fits an 8 pm arrival. The answer remains unselected. Choose **Explain further** to review a follow-up before sending it.
+
+![A green arrow connects the quiz explanation to the unselected Good evening option](docs/images/smart-overlay-quiz.webp)
+
 ## Project status
 
-**Phase 08 — Static Translation Overlay** was manually verified and approved for the Windows PoC, including German-to-English translation. Multi-monitor and mixed-DPI placement remain unverified. Visual AI Annotations follows in Phase 09. The pending PoC verification and executable build moved to Phase 10.
+**Phase 09 — Smart AI Overlay** was manually tested and approved for the Windows PoC. The code and quiz examples above show the separate panel and numbered highlights. Offline checks passed. Multi-monitor and mixed-DPI placement remain unverified.
+
+**Phase 08 — Static Translation Overlay** was manually verified and approved for the Windows PoC, including German-to-English translation. Multi-monitor and mixed-DPI placement remain unverified. The pending PoC verification and executable build moved to Phase 10.
 
 Phase 06 is approved for the Windows PoC after the user confirmed manual verification. It adds opt-in local SQLite history and separately opt-in screenshot storage, search, rename, retention, deletion and restoring saved conversations. Both storage preferences default to off, and the SQLite database is unencrypted. The common automated checks passed with 20 frontend tests and 35 Rust tests. The broader Windows verification matrix remains open. See [Phase 06](PLANS.md#phase-06--sqlite-history--local-persistence).
 

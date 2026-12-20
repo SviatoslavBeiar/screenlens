@@ -1,3 +1,4 @@
+use crate::capture::Intent;
 use std::sync::Mutex;
 
 use tauri::{
@@ -18,7 +19,7 @@ pub type CaptureState = Mutex<Sessions>;
 #[derive(serde::Serialize)]
 pub struct AssistantState {
     preview: Option<PreviewMeta>,
-    translation: bool,
+    intent: Intent,
     error: Option<CaptureError>,
     restored: Option<Vec<crate::ai::Turn>>,
 }
@@ -49,16 +50,21 @@ pub fn busy(app: &AppHandle) -> bool {
 }
 
 pub fn begin_capture(app: &AppHandle) {
-    let _ = start_capture(app, false);
+    let _ = start_capture(app, Intent::Capture);
 }
 
 #[tauri::command]
 pub fn capture_translation(window: WebviewWindow) -> Result<(), CaptureError> {
     permit(&window, ASSISTANT)?;
-    start_capture(window.app_handle(), true)
+    start_capture(window.app_handle(), Intent::Translation)
+}
+#[tauri::command]
+pub fn capture_smart(window: WebviewWindow) -> Result<(), CaptureError> {
+    permit(&window, ASSISTANT)?;
+    start_capture(window.app_handle(), Intent::Smart)
 }
 
-pub fn start_capture(app: &AppHandle, translation: bool) -> Result<(), CaptureError> {
+pub fn start_capture(app: &AppHandle, intent: Intent) -> Result<(), CaptureError> {
     if app
         .state::<crate::assistant_startup::AssistantStartup>()
         .creating()
@@ -69,7 +75,7 @@ pub fn start_capture(app: &AppHandle, translation: bool) -> Result<(), CaptureEr
         let sessions = app.state::<CaptureState>();
         let mut sessions = sessions.lock().unwrap();
         let id = sessions.begin()?;
-        sessions.translation = translation;
+        sessions.intent = intent;
         Some(id)
     })
     .map_err(|_| CaptureError::Busy)?
@@ -316,7 +322,7 @@ pub fn assistant_state(window: WebviewWindow) -> Result<AssistantState, CaptureE
     let state = window.state::<CaptureState>();
     let state = state.lock().unwrap();
     Ok(AssistantState {
-        translation: state.translation,
+        intent: state.intent,
         preview: state.preview().map(|preview| preview.meta),
         error: state.error,
         restored: state
@@ -338,7 +344,7 @@ pub fn read_crop_preview(window: WebviewWindow, session_id: u32) -> Result<Respo
 #[tauri::command]
 pub fn capture_again(window: WebviewWindow) -> Result<(), CaptureError> {
     permit(&window, ASSISTANT)?;
-    start_capture(window.app_handle(), false)
+    start_capture(window.app_handle(), Intent::Capture)
 }
 
 #[tauri::command]

@@ -1,0 +1,14 @@
+{
+  "identifier": "marks",
+  "description": "Read only annotation geometry and receive panel updates.",
+  "windows": [
+    "marks"
+  ],
+  "permissions": [
+    "allow-marks-layout",
+    "allow-translation-ready",
+    "allow-close-translation",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

@@ -1,6 +1,8 @@
+use crate::spatial::Scene;
 use crate::{ai::AiError, desktop::Rect, ASSISTANT};
 use serde::{Deserialize, Serialize};
 use std::{process::Stdio, sync::Mutex, time::Duration};
+use tauri::Emitter;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder,
 };
@@ -43,6 +45,18 @@ pub struct Block {
     pub text: String,
 }
 
+impl Block {
+    pub fn normalized(&self, w: i64, h: i64) -> [u16; 4] {
+        let start = |x: u32, size: i64| (i64::from(x) * 1000 / size) as u16;
+        let end = |x: u32, size: i64| ((i64::from(x) * 1000 + size - 1) / size) as u16;
+        [
+            start(self.y, h),
+            start(self.x, w),
+            end(self.y + self.height, h),
+            end(self.x + self.width, w),
+        ]
+    }
+}
 // Preserve Tesseract page, block and paragraph IDs until layout grouping is complete.
 fn parse_tsv(tsv: &str, width: u32, height: u32) -> Result<Vec<Line>, AiError> {
     let mut blocks: Vec<Line> = Vec::new();
@@ -461,8 +475,12 @@ pub struct Layout {
     width: i64,
     height: i64,
     blocks: Vec<Block>,
+    smart: Option<crate::smart::Analysis>,
 }
 struct Pending {
+    scene: Option<Scene>,
+    waiting: Vec<&'static str>,
+    action: Option<CancellationToken>,
     layout: Layout,
     ready: Option<oneshot::Sender<()>>,
 }
@@ -471,21 +489,35 @@ pub struct Overlay(Mutex<Option<Pending>>);
 
 impl Overlay {
     fn clear(&self) {
-        self.0.lock().unwrap().take();
+        if let Some(token) = self.0.lock().unwrap().take().and_then(|p| p.action) {
+            token.cancel();
+        }
     }
 
-    fn prepare(&self, layout: Layout) -> oneshot::Receiver<()> {
+    fn prepare(&self, layout: Layout, scene: Option<Scene>) -> oneshot::Receiver<()> {
         let (sender, ready) = oneshot::channel();
         *self.0.lock().unwrap() = Some(Pending {
+            scene,
+            waiting: if scene.is_some() {
+                vec!["marks", "smart"]
+            } else {
+                vec![LABEL]
+            },
+            action: None,
             layout,
             ready: Some(sender),
         });
         ready
     }
 
-    fn rendered(&self) -> Result<(), AiError> {
+    fn rendered(&self, label: &str) -> Result<(), AiError> {
         let mut pending = self.0.lock().unwrap();
-        if let Some(sender) = pending.as_mut().ok_or(FAILED)?.ready.take() {
+        let p = pending.as_mut().ok_or(FAILED)?;
+        p.waiting.retain(|name| *name != label);
+        if !p.waiting.is_empty() {
+            return Ok(());
+        }
+        if let Some(sender) = p.ready.take() {
             sender.send(()).map_err(|_| FAILED)?;
         }
         Ok(())
@@ -494,16 +526,21 @@ impl Overlay {
 
 pub fn dismiss(app: &AppHandle) -> Result<(), AiError> {
     app.state::<Overlay>().clear();
-    if let Some(window) = app.get_webview_window(LABEL) {
-        let _ = window.hide();
-        window.destroy().map_err(|_| FAILED)?;
+    let mut result = Ok(());
+    for label in [LABEL, "smart", "marks"] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.hide();
+            if window.destroy().is_err() {
+                result = Err(FAILED);
+            }
+        }
     }
-    Ok(())
+    result
 }
 
 #[tauri::command]
 pub fn translation_layout(window: WebviewWindow) -> Result<Layout, AiError> {
-    if window.label() != LABEL {
+    if !matches!(window.label(), LABEL | "smart") {
         return Err(AiError::WrongWindow);
     }
     window
@@ -512,64 +549,247 @@ pub fn translation_layout(window: WebviewWindow) -> Result<Layout, AiError> {
         .lock()
         .unwrap()
         .as_ref()
+        .filter(|p| p.layout.smart.is_some() == (window.label() == "smart"))
         .map(|p| p.layout.clone())
         .ok_or(FAILED)
 }
 
 #[tauri::command]
 pub fn translation_ready(window: WebviewWindow) -> Result<(), AiError> {
-    if window.label() != LABEL {
+    if !matches!(window.label(), LABEL | "smart" | "marks") {
         return Err(AiError::WrongWindow);
     }
-    window.state::<Overlay>().rendered()
+    window.state::<Overlay>().rendered(window.label())
 }
 
 #[tauri::command]
 pub fn close_translation(window: WebviewWindow) -> Result<(), AiError> {
-    if window.label() != LABEL {
+    if !matches!(window.label(), LABEL | "smart" | "marks") {
         return Err(AiError::WrongWindow);
     }
     dismiss(window.app_handle())
+}
+
+#[tauri::command]
+pub async fn smart_action(
+    window: WebviewWindow,
+    id: u16,
+    action: crate::smart::Action,
+    approved: bool,
+) -> Result<String, AiError> {
+    if window.label() != "smart" {
+        return Err(AiError::WrongWindow);
+    }
+    let state = window.state::<Overlay>();
+    let cancel = CancellationToken::new();
+    let body = {
+        let mut guard = state.0.lock().unwrap();
+        let p = guard.as_mut().ok_or(FAILED)?;
+        if p.action.is_some() {
+            return Err(AiError::Busy);
+        }
+        let body =
+            crate::smart::followup(p.layout.smart.as_ref().ok_or(FAILED)?, id, action, approved)?;
+        p.action = Some(cancel.clone());
+        body
+    };
+    let result =
+        crate::gemini_settings::overlay_request(window.app_handle(), body, None, &cancel).await;
+    let mut guard = state.0.lock().unwrap();
+    if cancel.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    guard.as_mut().ok_or(FAILED)?.action = None;
+    result
+}
+#[tauri::command]
+pub fn cancel_smart_action(window: WebviewWindow) -> Result<(), AiError> {
+    if window.label() != "smart" {
+        return Err(AiError::WrongWindow);
+    }
+    if let Some(token) = window
+        .state::<Overlay>()
+        .0
+        .lock()
+        .unwrap()
+        .as_mut()
+        .and_then(|p| p.action.take())
+    {
+        token.cancel()
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct Marks {
+    scene: Scene,
+    targets: Vec<(Option<[u16; 4]>, crate::smart::Severity)>,
+}
+
+#[tauri::command]
+pub fn marks_layout(window: WebviewWindow) -> Result<Marks, AiError> {
+    if window.label() != "marks" {
+        return Err(AiError::WrongWindow);
+    }
+    let state = window.state::<Overlay>();
+    let guard = state.0.lock().unwrap();
+    let p = guard.as_ref().ok_or(FAILED)?;
+    let targets = p
+        .layout
+        .smart
+        .as_ref()
+        .ok_or(FAILED)?
+        .annotations
+        .iter()
+        .map(|a| (a.bounds, a.severity))
+        .collect();
+    Ok(Marks {
+        scene: p.scene.ok_or(FAILED)?,
+        targets,
+    })
+}
+
+#[tauri::command]
+pub fn update_panel(
+    window: WebviewWindow,
+    active: usize,
+    collapsed: bool,
+    offset: Option<[f64; 2]>,
+) -> Result<(), AiError> {
+    if window.label() != "smart" {
+        return Err(AiError::WrongWindow);
+    }
+    let drag = if let Some(delta) = offset {
+        if !delta.into_iter().all(|n| (0.0..=512.0).contains(&n)) {
+            return Err(FAILED);
+        }
+        let pos = window.cursor_position().map_err(|_| FAILED)?;
+        Some(([pos.x, pos.y], delta))
+    } else {
+        None
+    };
+    let (old, scene) = {
+        let state = window.state::<Overlay>();
+        let mut guard = state.0.lock().unwrap();
+        let p = guard.as_mut().ok_or(FAILED)?;
+        if active
+            >= p.layout
+                .smart
+                .as_ref()
+                .ok_or(FAILED)?
+                .annotations
+                .len()
+                .max(1)
+        {
+            return Err(FAILED);
+        }
+        let scene = p.scene.as_mut().ok_or(FAILED)?;
+        let old = scene.panel;
+        scene.update(active, collapsed, drag);
+        (old, *scene)
+    };
+    let panel = scene.panel;
+    if old.height != panel.height {
+        window
+            .set_size(PhysicalSize::new(panel.width as u32, panel.height as u32))
+            .map_err(|_| FAILED)?;
+    }
+    if old.x != panel.x || old.y != panel.y {
+        window
+            .set_position(PhysicalPosition::new(panel.x as i32, panel.y as i32))
+            .map_err(|_| FAILED)?;
+    }
+    window
+        .app_handle()
+        .emit_to(
+            tauri::EventTarget::webview_window("marks"),
+            "panel-change",
+            scene,
+        )
+        .map_err(|_| FAILED)
+}
+
+fn create_window(app: &AppHandle, label: &str, rect: Rect) -> Result<WebviewWindow, AiError> {
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == label)
+        .ok_or(FAILED)?
+        .clone();
+    if label != LABEL {
+        config.content_protected = crate::desktop::stored_privacy(app);
+    }
+    let window = WebviewWindowBuilder::from_config(app, &config)
+        .and_then(|b| b.build())
+        .map_err(|_| FAILED)?;
+    if label == "marks" {
+        window.set_ignore_cursor_events(true).map_err(|_| FAILED)?;
+    }
+    window
+        .set_position(PhysicalPosition::new(rect.x as i32, rect.y as i32))
+        .and_then(|_| window.set_size(PhysicalSize::new(rect.width as u32, rect.height as u32)))
+        .and_then(|_| window.set_zoom(1.))
+        .map_err(|_| FAILED)?;
+    Ok(window)
+}
+
+fn matches_rect(window: &WebviewWindow, r: Rect) -> bool {
+    window.inner_position().ok() == Some(PhysicalPosition::new(r.x as i32, r.y as i32))
+        && window.inner_size().ok() == Some(PhysicalSize::new(r.width as u32, r.height as u32))
 }
 
 pub async fn present(
     app: &AppHandle,
     region: Rect,
     blocks: Vec<Block>,
+    smart: Option<crate::smart::Analysis>,
     cancel: &CancellationToken,
 ) -> Result<(), AiError> {
+    if cancel.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    let label = if smart.is_some() { "smart" } else { LABEL };
     let layout = Layout {
+        smart,
         width: region.width,
         height: region.height,
         blocks,
     };
-    let ready = app.state::<Overlay>().prepare(layout);
-    let config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == LABEL)
-        .ok_or(FAILED)?;
-    let window = WebviewWindowBuilder::from_config(app, config)
-        .and_then(|b| b.build())
-        .map_err(|_| FAILED)?;
-    let position = PhysicalPosition::new(region.x as i32, region.y as i32);
-    let size = PhysicalSize::new(region.width as u32, region.height as u32);
-    window
-        .set_position(position)
-        .and_then(|_| window.set_size(size))
-        .and_then(|_| window.set_zoom(1.))
-        .map_err(|_| FAILED)?;
+    let scene = if label == "smart" {
+        let monitor = app
+            .monitor_from_point(region.x as f64, region.y as f64)
+            .map_err(|_| FAILED)?
+            .ok_or(FAILED)?;
+        Some(Scene::from_monitor(&monitor, region))
+    } else {
+        None
+    };
+    let ready = app.state::<Overlay>().prepare(layout, scene);
+    let marks = scene
+        .map(|s| create_window(app, "marks", s.monitor))
+        .transpose()?;
+    let panel = scene.map_or(region, |s| s.panel);
+    let window = create_window(app, label, panel)?;
     tokio::select! {
         biased;
         ()=cancel.cancelled()=>return Err(AiError::Cancelled),
         result=timeout(Duration::from_secs(15),ready)=>result.map_err(|_|FAILED)?.map_err(|_|FAILED)?,
     }
-    if window.inner_position().ok() != Some(position) || window.inner_size().ok() != Some(size) {
+    if cancel.is_cancelled() || app.state::<Overlay>().0.lock().unwrap().is_none() {
+        return Err(AiError::Cancelled);
+    }
+    if !matches_rect(&window, panel) {
         return Err(FAILED);
     }
     let assistant = app.get_webview_window(ASSISTANT).ok_or(FAILED)?;
+    if let (Some(marks), Some(scene)) = (marks, scene) {
+        if !matches_rect(&marks, scene.monitor) {
+            return Err(FAILED);
+        }
+        marks.show().map_err(|_| FAILED)?;
+    }
     assistant.hide().map_err(|_| FAILED)?;
     if window.show().and_then(|_| window.set_focus()).is_err() {
         let _ = assistant.show();
@@ -588,17 +808,39 @@ mod tests {
             width: 120,
             height: 60,
             blocks: vec![],
+            smart: None,
         };
-        assert!(state.rendered().is_err());
-        let first = state.prepare(layout.clone());
+        assert!(state.rendered(LABEL).is_err());
+        let first = state.prepare(layout.clone(), None);
+        let token = CancellationToken::new();
+        state.0.lock().unwrap().as_mut().unwrap().action = Some(token.clone());
         state.clear();
+        assert!(token.is_cancelled());
         assert!(first.await.is_err());
-        assert!(state.rendered().is_err());
-        let next = state.prepare(layout);
-        state.rendered().unwrap();
+        assert!(state.rendered(LABEL).is_err());
+        let next = state.prepare(layout.clone(), None);
+        state.rendered(LABEL).unwrap();
         next.await.unwrap();
         state.clear();
         assert!(state.0.lock().unwrap().is_none());
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            width: 900,
+            height: 600,
+        };
+        let scene = Some(Scene::new(rect, rect, rect, 1.));
+        let mut both = state.prepare(layout.clone(), scene);
+        state.rendered("smart").unwrap();
+        state.rendered("smart").unwrap();
+        assert!(both.try_recv().is_err());
+        state.rendered("marks").unwrap();
+        both.await.unwrap();
+        let aborted = state.prepare(layout, scene);
+        state.rendered("marks").unwrap();
+        state.clear();
+        assert!(aborted.await.is_err());
+        assert!(state.rendered("smart").is_err());
     }
 
     #[tokio::test]
@@ -755,6 +997,12 @@ mod tests {
         let blocks = paragraphs(&lines, &image);
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].text, "Hello world Next");
+        let raw = r#"{"category":"general","summary":"summary","annotations":[{"id":1,"kind":"note","severity":"info","title":"Title","explanation":"Details","actions":[],"uncertain":false,"block":0}]}"#;
+        let data = crate::smart::Analysis::parse(raw, &blocks, 30, 25).unwrap();
+        assert_eq!(
+            serde_json::to_value(data).unwrap()["annotations"][0]["bounds"],
+            serde_json::json!([120, 0, 1000, 1000])
+        );
         assert_eq!(blocks[0].background, paper.0);
         assert_eq!((blocks[0].height, blocks[0].line_height), (22, 9));
         for y in 16..25 {

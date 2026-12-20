@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ai;
+mod smart;
+mod spatial;
+use capture::Intent;
 mod assistant_startup;
 mod capture;
 mod capture_lifecycle;
@@ -133,10 +136,12 @@ fn main() {
                 .with_handler(|app, shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
                         let shortcuts = app.state::<ActiveShortcut>();
-                        if shortcuts.matches(shortcut, false) {
+                        if shortcuts.matches(shortcut, Intent::Capture) {
                             begin_capture(app);
-                        } else if shortcuts.matches(shortcut, true) {
-                            let _ = capture_lifecycle::start_capture(app, true);
+                        } else if shortcuts.matches(shortcut, Intent::Translation) {
+                            let _ = capture_lifecycle::start_capture(app, Intent::Translation);
+                        } else if shortcuts.matches(shortcut, Intent::Smart) {
+                            let _ = capture_lifecycle::start_capture(app, Intent::Smart);
                         }
                     }
                 })
@@ -144,6 +149,11 @@ fn main() {
         )
         .invoke_handler(tauri::generate_handler![
             assistant_ready,
+            capture_lifecycle::capture_smart,
+            translation::marks_layout,
+            translation::update_panel,
+            translation::smart_action,
+            translation::cancel_smart_action,
             capture_lifecycle::capture_translation,
             gemini_settings::translate_region,
             translation::translation_layout,
@@ -184,10 +194,11 @@ fn main() {
         .setup(|app| {
             history_commands::initialize(app.handle());
             let capture = MenuItem::with_id(app, "capture", "Capture", true, None::<&str>)?;
+            let smart = MenuItem::with_id(app, "smart", "Smart AI Overlay", true, None::<&str>)?;
             let translate = MenuItem::with_id(app, "translate", "Translate Overlay", true, None::<&str>)?;
             let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&capture, &translate, &settings, &quit])?;
+            let menu = Menu::with_items(app, &[&capture, &translate, &smart, &settings, &quit])?;
             let icon = app
                 .default_window_icon()
                 .ok_or("ScreenLens icon is missing")?
@@ -199,8 +210,11 @@ fn main() {
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "capture" => begin_capture(app),
+                    "smart" => {
+                        let _ = capture_lifecycle::start_capture(app, Intent::Smart);
+                    }
                     "translate" => {
-                        let _ = capture_lifecycle::start_capture(app, true);
+                        let _ = capture_lifecycle::start_capture(app, Intent::Translation);
                     }
                     "settings"
                         if gemini_settings::while_idle(app, || !capture_lifecycle::busy(app))
@@ -225,7 +239,7 @@ fn main() {
 
             desktop::initialize(app.handle());
             let registered = retry_shortcut(app.handle().clone()).registered;
-            desktop::register_translation_shortcut(app.handle());
+            desktop::register_overlay_shortcuts(app.handle());
             #[cfg(debug_assertions)]
             eprintln!("ScreenLens startup: global shortcut registered: {registered}; assistant created: {}", app.get_webview_window(ASSISTANT).is_some());
             if !registered {
@@ -239,7 +253,7 @@ fn main() {
                     api.prevent_close();
                     hide_assistant(window.app_handle());
                 }
-            } else if window.label() == "translation" {
+            } else if matches!(window.label(), "translation" | "smart" | "marks") {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = translation::dismiss(window.app_handle());
