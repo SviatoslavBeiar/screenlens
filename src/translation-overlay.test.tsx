@@ -43,7 +43,7 @@ test("shows text literally, shrinks overflow, signals readiness after render and
   expect(line.classList.contains("wrap-anywhere")).toBe(true)
   expect(screen.getByText(layout.blocks[1].text)).toBeTruthy()
   expect(document.querySelector("script")).toBeNull()
-  expect(invoke).toHaveBeenCalledWith("translation_ready")
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("translation_ready"))
   fireEvent.keyDown(window, { key: "Escape" })
   fireEvent.click(screen.getByRole("button", { name: "Close translation" }))
   unmount()
