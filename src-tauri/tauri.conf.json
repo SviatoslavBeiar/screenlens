@@ -57,10 +57,43 @@
         "skipTaskbar": true,
         "dragDropEnabled": false,
         "alwaysOnTop": true
+      },
+      {
+        "label": "smart",
+        "title": "ScreenLens Smart AI",
+        "url": "index.html?smart",
+        "create": false,
+        "visible": false,
+        "focus": false,
+        "decorations": false,
+        "transparent": true,
+        "backgroundColor": [0, 0, 0, 0],
+        "shadow": false,
+        "resizable": false,
+        "skipTaskbar": true,
+        "dragDropEnabled": false,
+        "alwaysOnTop": true
+      },
+      {
+        "label": "marks",
+        "title": "ScreenLens Annotations",
+        "url": "index.html?marks",
+        "create": false,
+        "visible": false,
+        "focus": false,
+        "focusable": false,
+        "decorations": false,
+        "transparent": true,
+        "backgroundColor": [0, 0, 0, 0],
+        "shadow": false,
+        "resizable": false,
+        "skipTaskbar": true,
+        "dragDropEnabled": false,
+        "alwaysOnTop": true
       }
     ],
     "security": {
-      "capabilities": ["assistant", "overlay", "translation"],
+      "capabilities": ["assistant", "overlay", "translation", "smart", "marks"],
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420; img-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"
     }

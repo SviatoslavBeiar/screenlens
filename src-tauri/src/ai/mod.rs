@@ -39,6 +39,7 @@ pub enum AiError {
     OcrTimeout,
     NoText,
     InvalidTranslation,
+    InvalidAnnotations,
     OverlayUnavailable,
 }
 

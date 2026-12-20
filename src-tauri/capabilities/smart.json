@@ -1,0 +1,16 @@
+{
+  "identifier": "smart",
+  "description": "Inspect the active smart overlay and request scoped actions.",
+  "windows": [
+    "smart"
+  ],
+  "permissions": [
+    "allow-translation-layout",
+    "allow-translation-ready",
+    "allow-close-translation",
+    "allow-update-panel",
+    "allow-smart-action",
+    "allow-cancel-smart-action",
+    "clipboard-manager:allow-write-text"
+  ]
+}

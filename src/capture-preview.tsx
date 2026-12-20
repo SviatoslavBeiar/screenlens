@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Maximize2, Minimize2, Scan, Trash2 } from "lucide-react"
 import { AnalysisPanel } from "@/analysis-panel"
-import { captureAgain, captureTranslation, captureErrorMessage, discardCapture, readCapture, readPreview, type PreviewMeta } from "@/capture-ipc"
+import { captureAgain, captureSmart, captureTranslation, captureErrorMessage, discardCapture, readCapture, readPreview, type PreviewMeta } from "@/capture-ipc"
 import { Button } from "@/components/ui/button"
 import { geminiError, readGeminiSettings, type GeminiView } from "@/gemini-ipc"
 import { TranslationReview } from "@/translation-review"
@@ -19,11 +19,11 @@ export function CapturePreview({ onRunningChange, visible = true, onCaptureChang
 
   if (state?.error || failed) return <p role="alert" className="text-sm">{captureErrorMessage(state?.error)}</p>
   const preview = state?.preview
-  return preview && <ReviewedCapture key={preview.sessionId} preview={preview} translation={state?.translation} restored={state?.restored ?? undefined} onRunningChange={onRunningChange} visible={visible} />
+  return preview && <ReviewedCapture key={preview.sessionId} preview={preview} translation={state?.intent === "translation"} smart={state?.intent === "smart"} restored={state?.restored ?? undefined} onRunningChange={onRunningChange} visible={visible} />
 }
 
-function ReviewedCapture({ preview, onRunningChange, visible, restored, translation }: {
-  translation?: boolean
+function ReviewedCapture({ preview, onRunningChange, visible, restored, smart, translation }: {
+  smart?: boolean; translation?: boolean
   preview: PreviewMeta
   restored?: { question: string; answer: string }[]
   onRunningChange: (running: boolean) => void
@@ -95,14 +95,14 @@ function ReviewedCapture({ preview, onRunningChange, visible, restored, translat
           {!expanded && url && <img className="size-14 shrink-0 rounded border border-border object-contain" src={url} alt="Selected screen region"
             onLoad={() => setImageReady(true)} onError={() => { setImageReady(false); setImageError(captureErrorMessage("preview_failed")) }} />}
           <div className="min-w-0 flex-1">
-            <h2 id="capture-heading" className="text-xs font-semibold">{translation ? "Translate Overlay" : restored ? "Saved screenshot" : "Captured region"}</h2>
+            <h2 id="capture-heading" className="text-xs font-semibold">{smart ? "Smart AI Overlay" : translation ? "Translate Overlay" : restored ? "Saved screenshot" : "Captured region"}</h2>
             <span className="text-xs tabular-nums text-muted-foreground">{preview.width} × {preview.height} px</span>
           </div>
           <Button type="button" variant="outline" className="size-8 p-0" title={expanded ? "Collapse preview" : "Expand preview"}
             aria-label={expanded ? "Collapse preview" : "Expand preview"} aria-expanded={expanded} disabled={!url} onClick={() => setExpanded(!expanded)}>
             {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </Button>
-          <Button type="button" variant="outline" className="size-8 p-0" aria-label="Capture again" title="Capture again" disabled={disabled} onClick={() => changeCapture(translation ? captureTranslation : captureAgain)}><Scan size={16} /></Button>
+          <Button type="button" variant="outline" className="size-8 p-0" aria-label="Capture again" title="Capture again" disabled={disabled} onClick={() => changeCapture(smart ? captureSmart : translation ? captureTranslation : captureAgain)}><Scan size={16} /></Button>
           <Button type="button" variant="outline" className="size-8 p-0" aria-label="Discard capture" title="Discard capture" disabled={disabled} onClick={() => changeCapture(() => discardCapture(sessionId))}><Trash2 size={15} /></Button>
         </div>
         {expanded && url && <img className="max-h-64 max-w-full justify-self-center rounded border border-border object-contain" src={url} alt="Selected screen region"
@@ -113,10 +113,10 @@ function ReviewedCapture({ preview, onRunningChange, visible, restored, translat
       {captureError && <p role="alert" className="text-sm">{captureError}</p>}
       <div className="grid gap-1 text-[11px] text-muted-foreground">
         {settings?.preferences.modelId && <p className="wrap-anywhere">Gemini model <span className="font-medium text-foreground">{settings.preferences.modelId}</span></p>}
-        {!translation && <p>{restored ? "Send to Gemini shares this saved screenshot with Google Gemini. A follow-up also shares completed conversation context." : "Send to Gemini shares this image with Google Gemini for analysis."}</p>}
+        {!translation && !smart && <p>{restored ? "Send to Gemini shares this saved screenshot with Google Gemini. A follow-up also shares completed conversation context." : "Send to Gemini shares this image with Google Gemini for analysis."}</p>}
       </div>
       {problem && <p role="alert" className="text-sm">{problem}</p>}
-      {translation ? settings && <TranslationReview sessionId={sessionId} language={settings.preferences.targetLanguage}
+      {translation || smart ? settings && <TranslationReview smart={smart} sessionId={sessionId} language={settings.preferences.targetLanguage}
         disabled={changing || !imageReady || Boolean(problem)} running={translating} setRunning={setTranslating} /> :
       <AnalysisPanel analysis={analysis} defaultLanguage={settings?.preferences.targetLanguage ?? "en"}
         defaultMode={settings?.preferences.desktop?.lastMode} keyboardEnabled={visible} restored={Boolean(restored)}

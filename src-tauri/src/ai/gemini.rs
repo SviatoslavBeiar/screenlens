@@ -158,6 +158,22 @@ impl GeminiProvider {
                 }
             }
         });
+        self.structured(key, model, body, None, cancel).await
+    }
+    pub async fn structured(
+        &self,
+        key: &str,
+        model: &ModelId,
+        mut body: serde_json::Value,
+        png: Option<&[u8]>,
+        cancel: &CancellationToken,
+    ) -> Result<String, AiError> {
+        if let Some(image) = png {
+            if image.len() > MAX_PNG {
+                return Err(AiError::ImageTooLarge);
+            }
+            body["contents"][0]["parts"].as_array_mut().ok_or(AiError::InvalidImage)?.push(serde_json::json!({"inlineData":{"mimeType":"image/png","data":STANDARD.encode(image)}}));
+        }
         let mut output = String::new();
         tokio::select! {
             biased;
@@ -672,6 +688,35 @@ mod tests {
             request_body("Explain", &[], b"not PNG"),
             Err(AiError::InvalidImage)
         ));
+    }
+
+    #[tokio::test]
+    async fn smart_request_sends_one_exact_crop_and_schema() {
+        let (origin, server) = serve(move |mut socket| {
+            let _ = socket.write_all(&answer(
+                "200 OK",
+                "text/event-stream",
+                &format!("{DELTA}{STOP}"),
+            ));
+        });
+        let client = local(&origin);
+        let model = ModelId::parse("test-model").unwrap();
+        let body = crate::smart::request(&[], 100, 100);
+        client
+            .structured(KEY, &model, body, Some(PNG), &CancellationToken::new())
+            .await
+            .unwrap();
+        let request = server.join().unwrap();
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        assert!(!body.contains(KEY));
+        let body: Value = serde_json::from_str(body).unwrap();
+        let parts = body["contents"][0]["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1]["inlineData"]["data"], STANDARD.encode(PNG));
+        assert_eq!(
+            body["generationConfig"]["responseSchema"]["properties"]["annotations"]["maxItems"],
+            6
+        );
     }
 
     #[tokio::test]

@@ -1,5 +1,10 @@
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
+        "marks_layout",
+        "update_panel",
+        "capture_smart",
+        "smart_action",
+        "cancel_smart_action",
         "capture_translation",
         "translate_region",
         "translation_layout",

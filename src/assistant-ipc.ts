@@ -1,20 +1,21 @@
 import { invoke } from "@tauri-apps/api/core"
 import type { Mode } from "@/gemini-ipc"
 
+export type CaptureIntent = "capture" | "translation" | "smart"
 export type ShortcutStatus = {
   shortcut: string
   registered: boolean
   error?: string | null
 }
 
-export function readShortcutStatus(translation = false) {
-  return invoke<ShortcutStatus>("assistant_status", { translation })
+export function readShortcutStatus(intent: CaptureIntent = "capture") {
+  return invoke<ShortcutStatus>("assistant_status", { intent })
 }
 
 export function retryShortcut() {
   return invoke<ShortcutStatus>("retry_shortcut")
 }
-export const setCaptureShortcut = (shortcut: string, translation = false) => invoke<ShortcutStatus>("set_capture_shortcut", { shortcut, translation })
+export const setCaptureShortcut = (shortcut: string, intent: CaptureIntent = "capture") => invoke<ShortcutStatus>("set_capture_shortcut", { shortcut, intent })
 export const setPin = (pinned: boolean) => invoke<void>("set_pin", { pinned })
 export type PrivacyStatus = {
   state: "off" | "excluded" | "monitor_only" | "unknown" | "unsupported"

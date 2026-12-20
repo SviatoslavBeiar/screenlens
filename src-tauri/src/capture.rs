@@ -1,3 +1,11 @@
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Intent {
+    #[default]
+    Capture,
+    Translation,
+    Smart,
+}
 use crate::ai::Turn;
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder, RgbaImage};
 use serde::{Deserialize, Serialize};
@@ -193,7 +201,7 @@ enum Stage {
 #[derive(Default)]
 pub struct Sessions {
     last_id: u32,
-    pub translation: bool,
+    pub intent: Intent,
     pub source_display: Option<Display>,
     stage: Stage,
     pub error: Option<CaptureError>,
@@ -234,7 +242,7 @@ impl Sessions {
             return None;
         }
         self.last_id = self.last_id.wrapping_add(1);
-        self.translation = false;
+        self.intent = Intent::Capture;
         self.source_display = None;
         self.stage = Stage::Preparing(self.last_id);
         self.error = None;
