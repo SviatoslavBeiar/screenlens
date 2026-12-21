@@ -375,17 +375,70 @@ fn languages(data: &std::path::Path) -> Result<String, AiError> {
     Ok(installed.join("+"))
 }
 
+fn bundled_ocr(exe: &std::path::Path) -> Result<std::path::PathBuf, AiError> {
+    use sha2::{Digest, Sha256};
+    let dir = exe.parent().ok_or(AiError::OcrUnavailable)?.join("ocr");
+    for line in include_str!("../../scripts/ocr.sha256").lines() {
+        let mut fields = line.split_whitespace();
+        let hash = fields.next().ok_or(AiError::OcrUnavailable)?;
+        let size = fields
+            .next()
+            .and_then(|n| n.parse::<u64>().ok())
+            .ok_or(AiError::OcrUnavailable)?;
+        let name = fields.next().ok_or(AiError::OcrUnavailable)?;
+        if name.starts_with("doc/") {
+            continue;
+        }
+        let path = dir.join(name);
+        if path.metadata().map(|m| m.len()).ok() != Some(size) {
+            return Err(AiError::OcrUnavailable);
+        }
+        let bytes = std::fs::read(path).map_err(|_| AiError::OcrUnavailable)?;
+        let digest = Sha256::digest(bytes);
+        if hash.len() != 64
+            || !hash.is_ascii()
+            || digest.iter().enumerate().any(|(i, byte)| {
+                u8::from_str_radix(&hash[i * 2..i * 2 + 2], 16).ok() != Some(*byte)
+            })
+        {
+            return Err(AiError::OcrUnavailable);
+        }
+    }
+    Ok(dir)
+}
+
 async fn recognize(png: &[u8]) -> Result<String, AiError> {
-    let root = std::env::var_os("ProgramFiles").ok_or(AiError::OcrUnavailable)?;
-    let dir = std::path::PathBuf::from(root).join("Tesseract-OCR");
+    let dir = if cfg!(debug_assertions) {
+        let root = std::env::var_os("ProgramFiles").ok_or(AiError::OcrUnavailable)?;
+        std::path::PathBuf::from(root).join("Tesseract-OCR")
+    } else {
+        let exe = std::env::current_exe().map_err(|_| AiError::OcrUnavailable)?;
+        tauri::async_runtime::spawn_blocking(move || bundled_ocr(&exe))
+            .await
+            .map_err(|_| AiError::OcrUnavailable)??
+    };
+    recognize_in(&dir, png).await
+}
+
+async fn recognize_in(dir: &std::path::Path, png: &[u8]) -> Result<String, AiError> {
     let languages = languages(&dir.join("tessdata"))?;
     let mut command = tokio::process::Command::new(dir.join("tesseract.exe"));
     #[cfg(windows)]
     command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     let mut child = command
-        .current_dir(&dir)
+        .current_dir(dir)
         .env_remove("TESSDATA_PREFIX")
-        .args(["stdin", "stdout", "-l", &languages, "--psm", "6", "tsv"])
+        .args([
+            "stdin",
+            "stdout",
+            "--tessdata-dir",
+            "tessdata",
+            "-l",
+            &languages,
+            "--psm",
+            "6",
+            "tsv",
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -841,6 +894,28 @@ mod tests {
         state.clear();
         assert!(aborted.await.is_err());
         assert!(state.rendered("smart").is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires staged portable distribution"]
+    async fn portable_ocr() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/ScreenLens Portable");
+        let dir = bundled_ocr(&root.join("screenlens.exe")).unwrap();
+        let tsv = recognize_in(&dir, include_bytes!("../../src/assets/gemini-sample.png"))
+            .await
+            .unwrap();
+        assert!(tsv.contains("Synthetic"));
+    }
+
+    #[test]
+    fn incomplete_bundle_fails_closed() {
+        let root = tempfile::tempdir().unwrap();
+        let exe = root.path().join("screenlens.exe");
+        assert_eq!(bundled_ocr(&exe), Err(AiError::OcrUnavailable));
+        std::fs::create_dir(root.path().join("ocr")).unwrap();
+        std::fs::write(root.path().join("ocr/libarchive-13.dll"), b"broken").unwrap();
+        assert_eq!(bundled_ocr(&exe), Err(AiError::OcrUnavailable));
     }
 
     #[tokio::test]
