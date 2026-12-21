@@ -164,9 +164,33 @@ The final overlay styling regression passed typecheck, 12 Vitest tests, Vite bui
 
 ## Phase 10 — Proof of Concept Verification & Executable Build
 
-**Status** — Pending. **Depends on** — Phases 01–06, 08 and 09 and interactive Windows test setups.
+**Status** — Approved for the Windows PoC after the user confirmed successful manual verification of the Windows x64 portable release on the development machine. Based on `50a9801`; both Phase 09 workflows passed. Phase 10 CI is tracked on the feature PR. Individual manual cases and display settings were not reported. Clean-machine, Windows 10, multi-monitor, mixed-DPI and redistribution licensing checks remain open.
 
-- [ ] Run the common checks and build a local executable. Confirm CI on Windows x64 and record the actual runner and local OS builds. Run the executable outside the dev server.
+**Build host** — Windows 11 Home build 26300, Intel Core i5-13420H, approximately 16 GiB RAM. Rust and Cargo 1.100.1, x86_64-pc-windows-msvc, VS 2022 Build Tools, Node 26.13.1 and npm 11.20.0. No display configuration was verified.
+
+**Local checks** — Clean npm install, TypeScript, Vite, rustfmt, locked Clippy with warnings denied, 53 locked Rust unit tests, one permissions test and the development OCR fixture passed. The translation readiness test passed five consecutive runs. Two full Vitest attempts during compilation had timeouts in settings, history or preview tests. Three focused runs of settings, history and translation passed. The complete suite passed with `npm.cmd run test -- --maxWorkers=1` (34 tests, original assertions and timeouts). The standard parallel suite also passed all 34 tests after compilation. Git whitespace checks passed. No live Gemini calls.
+
+**Build and verification commands** — Follow [the portable instructions](README.md#windows-x64-portable-build). The build used `npm.cmd run tauri build -- --no-bundle -- --locked --offline` with cached crates. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml synthetic_ocr_via_pipes -- --ignored` for the separate development fixture. The portable Rust fixture and four-language PowerShell smoke test use staged resources.
+
+**Clean machine pending** — Use a separate Windows x64 profile or VM with WebView2 and no developer tools or Tesseract. Check the ZIP hash and extract to a path with spaces. Launch from another working directory. Check tray, shortcuts, capture, all four OCR languages, restart and Quit. Confirm no dependency download or developer server. Record Windows version, monitor geometry and scaling.
+
+**Measured local build** — Unsigned ScreenLens 0.1.0 x64. The EXE is 14,653,440 bytes, the 68-file portable folder totals 153,238,466 bytes and the ZIP is 50,261,007 bytes. All ZIP file hashes matched. SHA-256 for this build:
+
+```text
+E0667E1C798318F9B32DF3B8878802C68E239DD3F4B5354ED7CC16EF42849EA7  screenlens.exe
+B7FAC6772040029FAA1445AE68E28AE42007807E989AA878AEC56034204B21EB  SHA256SUMS.txt
+2BF335264D170FA8ACF68D87A602B4D71BADF8BF573387DEBFE7FB0C2BB167BB  ScreenLens-windows-x64.zip
+```
+
+**Startup sample** — One process launch from the temporary directory with only System32 and Windows on PATH, no listener on port 1420 and WebView2 159.0.4402.72. WaitForInputIdle returned after 905 ms, a proxy for GUI initialization. After 15 seconds of settling the parent consumed 0 ms of measurable CPU over 15.016 seconds. Its working set was 28.5 MiB (4.9 MiB private bytes). Six WebView2 children summed to 368.0 MiB working set (160.7 MiB private bytes). Shared pages may be counted multiple times. Child CPU, time to usable tray, repeated capture cleanup and clean Quit remain unmeasured.
+
+**OCR sample** — All 12 synthetic single-language TSV runs matched exactly. Median child launch through exit over three runs per language with System32-only PATH was 426 ms English, 452 ms German, 440 ms Polish and 201 ms Ukrainian. These exclude Rust hashing, image preparation and networking. The separate portable Rust test passed with all four models enabled. All four hashes matched official tessdata_fast 4.1.0. No Tesseract process remained after the smoke tests.
+
+**Audit** — The packaged files contained no matching Gemini key signatures, private keys, local databases, screenshots or logs. Settings and database hashes matched before and after the startup sample. Offline review covered Windows vault access, opt-in storage, scoped capabilities, explicit consent, cancellation and overlay cleanup. The user confirmed successful portable operation on the development machine. The debug-only binding warning was corrected after the measured build; the sizes, timing and checksums above describe the original manually verified artifact. Review GPL/LGPL obligations before any external distribution.
+
+- [x] Run common checks, build the local executable and launch outside the dev server.
+- [x] User manual verification and approval of the portable Windows PoC on the development machine.
+- [ ] Confirm Phase 10 CI on the feature PR and record the actual runner build.
 - [ ] Verify shortcut from a browser, editor, and PDF viewer, tray recovery and quit, overlay exclusion, 100% and mixed 125%/150% DPI, a secondary display left or above primary, and repeated sessions. Check cancel before and after sending, bad key, blocked capture, simulated quota and offline, and three-mode live streaming with synthetic content.
 - [ ] Verify no screenshot files or app logs with sensitive content appear, the key is held by the native vault, and only the intended crop and prompt go to Gemini after approval in the UI. Record checks per Windows version and mark unavailable setups unverified. Complete the milestone when the Windows matrix and PoC flow pass.
 - [ ] Include Ask, follow-up, preference restoration and configured shortcuts in the end-to-end verification.

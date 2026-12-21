@@ -1,0 +1,56 @@
+ScreenLens Windows portable PoC – OCR runtime notices
+
+Tesseract 5.4.0.20240606 (UB Mannheim Windows x64 build)
+https://github.com/UB-Mannheim/tesseract/releases/tag/v5.4.0.20240606
+See ocr/doc/AUTHORS and ocr/doc/LICENSE (Apache 2.0).
+Models eng, deu, pol, ukr from tesseract-ocr/tessdata_fast 4.1.0.
+The manifest ocr.sha256 identifies the exact runtime files. Libraries
+are unmodified. License source revisions below identify notice texts,
+not necessarily the build revision of every DLL.
+
+Leptonica 1.84.1 uses GIF 5.2.1, libjpeg-turbo 3.0.1, PNG 1.6.43,
+TIFF 4.6.0, zlib, WebP 1.4.0 (including sharpyuv and mux), and
+OpenJPEG 2.5.2. This software is based in part on the work of the
+Independent JPEG Group. Other dependencies include libarchive 3.7.4,
+libb2, bzip2 1.0.8, OpenSSL libcrypto 3.3.1, libdeflate, Expat,
+Lerc, lz4, liblzma (xz, 0BSD), zstd 1.5.6, winpthreads and the GCC
+runtime (libgcc and libstdc++, GPL with GCC Runtime Library Exception).
+
+GNU libiconv 1.17 is distributed under LGPL 2.1 or later.
+https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.17.tar.gz
+JBIG-KIT libjbig by Markus Kuhn is GPL 2 or later.
+https://www.cl.cam.ac.uk/~mgk25/jbigkit/download/jbigkit-2.1.tar.gz
+See iconv.txt, jbig.txt and gpl2.txt. Local evaluation only. Before
+redistribution review the complete dependency chain, corresponding
+source obligations and license compatibility. These links alone do
+not establish compliance for redistribution.
+
+Notice sources
+bzip2.txt  https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+0bsd.txt  https://raw.githubusercontent.com/tukaani-project/xz/v5.6.1/COPYING.0BSD
+leptonica.txt  https://raw.githubusercontent.com/DanBloomberg/leptonica/1.84.1/leptonica-license.txt
+libarchive.txt  https://raw.githubusercontent.com/libarchive/libarchive/v3.7.4/COPYING
+libb2.txt  https://raw.githubusercontent.com/BLAKE2/libb2/master/COPYING
+openssl.txt  https://raw.githubusercontent.com/openssl/openssl/openssl-3.3.0/LICENSE.txt
+libdeflate.txt  https://raw.githubusercontent.com/ebiggers/libdeflate/v1.20/COPYING
+expat.txt  https://raw.githubusercontent.com/libexpat/libexpat/R_2_6_2/expat/COPYING
+gcc.txt  https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.1.0/COPYING3
+gcc-exception.txt  https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.1.0/COPYING.RUNTIME
+giflib.txt  https://raw.githubusercontent.com/mirrorer/giflib/master/COPYING
+gpl2.txt  https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.1.0/COPYING
+jpeg.txt  https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/3.0.1/LICENSE.md
+jpeg-ijg.txt  https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/3.0.1/README.ijg
+jpeg-bsd.txt  https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/3.0.1/turbojpeg.h
+lerc.txt  https://raw.githubusercontent.com/Esri/lerc/v4.0.0/LICENSE
+lz4.txt  https://raw.githubusercontent.com/lz4/lz4/v1.9.4/lib/LICENSE
+xz.txt  https://raw.githubusercontent.com/tukaani-project/xz/v5.6.1/COPYING
+openjpeg.txt  https://raw.githubusercontent.com/uclouvain/openjpeg/v2.5.2/LICENSE
+png.txt  https://raw.githubusercontent.com/pnggroup/libpng/v1.6.43/LICENSE
+tiff.txt  https://gitlab.com/libtiff/libtiff/-/raw/v4.6.0/LICENSE.md
+webp.txt  https://raw.githubusercontent.com/webmproject/libwebp/v1.4.0/COPYING
+webp-patents.txt  https://raw.githubusercontent.com/webmproject/libwebp/v1.4.0/PATENTS
+winpthreads.txt  https://raw.githubusercontent.com/mingw-w64/mingw-w64/v12.0.0/mingw-w64-libraries/winpthreads/COPYING
+zstd.txt  https://raw.githubusercontent.com/facebook/zstd/v1.5.6/LICENSE
+zlib.txt  https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE
+tessdata.txt  https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/LICENSE
+iconv.txt  https://raw.githubusercontent.com/arthenica/libiconv/master/COPYING.LIB

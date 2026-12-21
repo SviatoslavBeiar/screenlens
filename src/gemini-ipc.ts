@@ -48,7 +48,7 @@ export function geminiError(error: unknown) {
   switch (error) {
     case "ocr_limit": return "Too much text for one overlay. Select a smaller region."
     case "ocr_timeout": return "Local text recognition timed out. Select a smaller region."
-    case "ocr_unavailable": return "Local OCR failed. Install Tesseract with English, German, Polish or Ukrainian data in Program Files and try again."
+    case "ocr_unavailable": return "Local OCR failed. Extract the complete portable folder again or check your development Tesseract installation."
     case "no_text": return "No text detected. Select a clearer or larger text region."
     case "invalid_annotations": return "Invalid annotations. Retry or select a clearer region."
     case "cancelled": return "Request cancelled."

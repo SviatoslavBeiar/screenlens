@@ -41,11 +41,11 @@ fn request_assistant(app: &AppHandle, view: AssistantView) {
                 let result = desktop::create_assistant(&app);
                 let ui_app = app.clone();
                 if let Err(error) = app.run_on_main_thread(move || match result {
-                    Ok(window) => {
+                    Ok(_window) => {
                         #[cfg(debug_assertions)]
                         eprintln!(
                             "ScreenLens assistant created on request; visible: {:?}",
-                            window.is_visible()
+                            _window.is_visible()
                         );
                         if let Some(view) = ui_app.state::<AssistantStartup>().created() {
                             present_assistant(&ui_app, view);

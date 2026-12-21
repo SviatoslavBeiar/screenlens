@@ -28,7 +28,7 @@ Translate text in place without changing the underlying app. Use **Translate Ove
 
 Press **Esc** while the overlay has focus or click **×** to dismiss it. The overlay samples background colors locally, covers each paragraph with one rounded background and fits the translated text to its combined bounds. It estimates alignment and heading weight from the original lines. It stays fixed when the source moves or scrolls. Select a fresh region to update it. Leave a small margin around text. Dense layouts and long translations can require scrolling within a block. Recognition and placement depend on text size, contrast and layout. Decorative edges can still be mistaken for text, and textured backgrounds can show seams.
 
-Windows requires Tesseract at `%ProgramFiles%\Tesseract-OCR\tesseract.exe`. Install with `winget install --id UB-Mannheim.TesseractOCR -e --source winget`. The app uses available Ukrainian, Polish, German and English models in that order. Place the corresponding `ukr`, `pol`, `deu` or `eng` `.traineddata` files in Tesseract’s `tessdata` directory. At least one is required. [Official Tesseract models](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
+For development only, ScreenLens looks for Tesseract at `%ProgramFiles%\Tesseract-OCR\tesseract.exe`. Install with `winget install --id UB-Mannheim.TesseractOCR -e --source winget`. The app uses available Ukrainian, Polish, German and English models in that order. Place the corresponding `ukr`, `pol`, `deu` or `eng` `.traineddata` files in Tesseract’s `tessdata` directory. At least one is required. [Official Tesseract models](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0)
 
 The existing **Translate** mode continues to use the reviewed image directly.
 
@@ -54,9 +54,11 @@ ScreenLens highlights the predicted answer and explains why “Good evening” f
 
 ## Project status
 
+**Phase 10 — Windows portable build** is manually verified on the development machine and approved for the Windows PoC. The local unsigned 0.1.0 x64 build launched without Vite. All 34 frontend tests, 53 Rust unit tests, permissions and both OCR fixtures passed. The EXE is 13.97 MiB and the complete distribution is 146.14 MiB (47.93 MiB zipped). See [measurements, checksums and test limitations](PLANS.md#phase-10--proof-of-concept-verification--executable-build). A clean machine, Windows 10, multiple monitors and mixed DPI still need testing. Redistribution licensing review remains outstanding. The measurements describe the manually verified build before the debug-only warning fix.
+
 **Phase 09 — Smart AI Overlay** was manually tested and approved for the Windows PoC. The code and quiz examples above show the separate panel and numbered highlights. Offline checks passed. Multi-monitor and mixed-DPI placement remain unverified.
 
-**Phase 08 — Static Translation Overlay** was manually verified and approved for the Windows PoC, including German-to-English translation. Multi-monitor and mixed-DPI placement remain unverified. The pending PoC verification and executable build moved to Phase 10.
+**Phase 08 — Static Translation Overlay** was manually verified and approved for the Windows PoC, including German-to-English translation. Multi-monitor and mixed-DPI placement remain unverified. Phase 10 covers the portable build and remaining Windows checks.
 
 Phase 06 is approved for the Windows PoC after the user confirmed manual verification. It adds opt-in local SQLite history and separately opt-in screenshot storage, search, rename, retention, deletion and restoring saved conversations. Both storage preferences default to off, and the SQLite database is unencrypted. The common automated checks passed with 20 frontend tests and 35 Rust tests. The broader Windows verification matrix remains open. See [Phase 06](PLANS.md#phase-06--sqlite-history--local-persistence).
 
@@ -77,6 +79,30 @@ Windows 10 and 11 are the target platforms. macOS is planned and awaits verifica
 - [Development plan and environment inventory](PLANS.md)
 - [Architecture and upstream references](docs/architecture.md)
 - [Engineering and workflow rules](AGENTS.md)
+
+## Windows x64 portable build
+
+Extract the entire ZIP into a writable, trusted folder. Keep `screenlens.exe`, `ocr/` (Tesseract, 26 DLLs, TSV config, notices and four models), `licenses/`, `ocr.sha256` and `SHA256SUMS.txt` together. Exit any development instance first. From the repository root after packaging:
+
+```powershell
+& '.\target\ScreenLens Portable\screenlens.exe'
+```
+
+The app starts in the tray. Windows x64 and Microsoft Edge WebView2 Runtime are required. The frontend is embedded. No Vite server, build tools or system OCR installation is needed by design. Gemini actions require connectivity, your own key and a configured model. Portable refers to the application files. The app still uses your existing Windows profile, Credential Manager and history preferences, including configured retention. Privacy Mode only affects compatible capture methods.
+
+### Rebuild locally
+
+Use PowerShell 7 in an x64 Visual Studio developer shell with the prerequisites below. On the build machine install the [UB Mannheim 5.4.0.20240606 x64 build](https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe) including English and the standard configs. Check the installer with `Get-FileHash` against the [WinGet manifest](https://github.com/microsoft/winget-pkgs/blob/master/manifests/u/UB-Mannheim/TesseractOCR/5.4.0.20240606/UB-Mannheim.TesseractOCR.installer.yaml) SHA-256 `C885FFF6998E0608BA4BB8AB51436E1C6775C2BAFC2559A19B423E18678B60C9`. Move previous portable output and ZIP aside before packaging.
+
+```powershell
+npm.cmd ci
+npm.cmd run tauri build -- --no-bundle -- --locked
+.\scripts\portable.ps1
+.\scripts\test-portable-ocr.ps1
+cargo test --locked --manifest-path src-tauri/Cargo.toml portable_ocr -- --ignored
+```
+
+Use `-OcrRoot 'path to Tesseract'` for a nonstandard build input. Packaging downloads missing models only from [tessdata_fast 4.1.0](https://github.com/tesseract-ocr/tessdata_fast/tree/4.1.0) and checks every OCR input against [the pinned manifest](scripts/ocr.sha256). The application never downloads OCR resources. Restore a complete distribution if checks fail. The ZIP is `target/ScreenLens-windows-x64.zip`. Keep it local pending [license review](docs/ocr-licenses/NOTICES.txt) and Windows verification.
 
 ## Windows development
 
